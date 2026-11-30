@@ -6,6 +6,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { closeOverlay, exec, notify, openOverlay, panes, props, run, spaces } from "herdr";
 import { hws, message, submitDialog, openWorkspaceForm, formKeys, dialogRoot, dialogFooter, button, problemLine } from "./hws.js";
 import { menuRow } from "./rowmenu.js";
+import { isMarked, setMarked } from "./unread.js";
 
 const MOD = "hws-panel";
 
@@ -66,8 +67,10 @@ function spaceMenuItems(target, git) {
   const id = target.space;
   const isMember = Boolean(target.workspace);
   const worktree = (action, label) => ({ id: `worktree-${action}`, label, open: () => openWorktree(id, action) });
+  const marked = isMarked(id);
   return [
-    { id: "rename", label: "Rename", open: () => run("space.rename", { id }) },
+    { id: "unread", label: marked ? "Mark as read" : "Mark as unread", open: () => setMarked(id, !marked) },
+    { id: "rename", label: "Rename", hasLine: true, open: () => run("space.rename", { id }) },
     ...(git ? [worktree("new", "New worktree"), worktree("open", "Open worktree")] : []),
     ...(git === "linked" ? [worktree("remove", "Remove worktree")] : []),
     ...(!isMember || target.canLeave ? [{ id: "move", label: "Move to workspace…", hasLine: true, open: () => openMoveSpace(id) }] : []),

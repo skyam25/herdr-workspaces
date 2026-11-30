@@ -85,6 +85,11 @@ export function tone(t, status) {
 
 const WORKSPACE_SPACES = "hws.workspace.spaces";
 
+// Spaces marked unread from the space menu (hws-panel/unread.js). A marked space shows Done.
+const UNREAD = "hws.space.unread";
+const isMarked = (w) => Boolean(shared(UNREAD)?.[w.id]);
+const shownStatus = (w) => (!isMarked(w) ? w.status : w.status === "blocked" ? "blocked" : "done");
+
 // Ids of local spaces the Workspaces list shows. An unset key hides nothing.
 export function workspaceSpaces() {
   const ids = shared(WORKSPACE_SPACES);
@@ -550,7 +555,8 @@ export default class Spaces extends View {
           .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)))
           .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(spaceAvatar(w.name))))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
-          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),
+          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
+          .when(isMarked(w), (el) => el.child(div().size(6).rounded(3).flex_none().bg(tone(t, shownStatus(w))))),
       );
   }
 
@@ -567,7 +573,7 @@ export default class Spaces extends View {
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("space.select", { id: w.id }))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-      .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
+      .child(div().absolute().right(5).text_color(tone(t, shownStatus(w))).child(glyph(shownStatus(w)))));
   }
 
   render() {

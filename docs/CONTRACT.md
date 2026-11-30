@@ -1021,12 +1021,25 @@ A right-click on a local space's row opens `hws-panel` as a popup with `{"view":
 
 | Item | Shown | Runs |
 |---|---|---|
+| Mark as unread | The space has no mark | Adds the space to `hws.space.unread` |
+| Mark as read | The space has a mark | Removes the space from `hws.space.unread` |
 | Rename | Always | `space.rename` |
 | New worktree, Open worktree | The space's folder is in a git repo | Herdr's `worktree` dialog |
 | Remove worktree | The folder is a linked worktree | Herdr's `worktree` dialog |
 | Move to workspace… | A plain space, or `canLeave` | Opens the move dialog |
 | Take out of NAME | `canLeave` | `hws space remove --space S`. A failure shows as a notification |
 | Close | Always | `space.close` |
+
+### Unread marks
+
+- `shared("hws.space.unread")` maps a space id to `{away}`. A value that is not an object counts as no marks.
+- Mark as unread sets `away` to false on the shown space and true on any other.
+- Each draw of the Workspaces section settles the marks and writes only on change.
+  - A marked space off screen gets `away: true`.
+  - A marked space on screen with `away: true` loses its mark.
+  - A mark whose space has closed drops once a local space is listed.
+- A marked space shows the Done status, unless its own status is blocked. The workspace row's most urgent status counts it.
+- `hws-spaces` draws the status dot on a marked row, and on its rail number.
 
 The move dialog is `hws-panel` with `{"view":"move-space","id":S,"name":N,"folder":F}`. It runs `hws list` and `hws space match --space S`, and lists every open workspace but the space's own, with the workspaces that hold its folder first. A click runs `hws space move --space S --workspace W`, and a failure shows in the dialog. Its last row, New workspace from this space…, opens the workspace form with `{"step":"workspace","space":{id,name,folder}}`. That form starts with the space's name and folder, and Create adds `--space S` to `hws new workspace`. The folder is the live folder of the space's first terminal, else the folder the space was made in.
 
@@ -1043,6 +1056,7 @@ The `spaces` block runs `hws-spaces`, a copy of Herdr's `spaces`.
 | Drag, worktree order, rail numbers | Count hidden spaces too, matching `space.move` and `space.select:N` |
 | Worktree whose checkout is hidden | Shows as a plain row |
 | Divider | A top border, as Agents and the footer draw, with 8px above the heading |
+| Unread mark | A space in `hws.space.unread` shows a Done dot, or Blocked when its agents are. See [Unread marks](#unread-marks) |
 
 ## Command palette
 

@@ -10,6 +10,7 @@ import { freshnessDot } from "./sections.js";
 import { showBoard } from "./cites.js";
 import { openConfirm, openRowMenu } from "./rowmenu.js";
 import { openSpaceMenu } from "./spacemenu.js";
+import { settleMarks, shownStatus } from "./unread.js";
 import { openUnfiled, unfiledOf } from "./unfiled.js";
 
 const NODE = "workspaces";
@@ -73,7 +74,7 @@ const isNarrow = () => (findNode(layout(), "sidebar")?.size?.px ?? Infinity) < N
 
 const membersOf = (workspace, shown) => workspace.spaces.flatMap((id) => shown.filter((s) => s.id === id));
 const isCurrent = (members) => members.some((s) => s.active);
-const mostUrgent = (members) => STATUS_ORDER.find((status) => members.some((s) => s.status === status)) ?? null;
+const mostUrgent = (members) => STATUS_ORDER.find((status) => members.some((s) => shownStatus(s) === status)) ?? null;
 const workingSpaces = (workspace, members) => members.filter((s) => s.id !== workspace.board?.space);
 
 // Tasks comes first. Every working space gets a row, a lone one included.
@@ -519,7 +520,7 @@ function spaceRow(t, state, workspace, space, canRemove) {
     .child(svg(isBoard ? "mods/hws-panel/board.svg" : icon("terminal")).size(12).flex_none())
     .child(div().flex_1().min_w(0).truncate().child(isBoard ? "Tasks" : space.name || workspace.name))
     .when(waiting > 0, (el) => el.child(waitingBadge(t, workspace, waiting)))
-    .when(Boolean(space.status), (el) => el.child(statusDot(t, space.status)))
+    .when(Boolean(shownStatus(space)), (el) => el.child(statusDot(t, shownStatus(space))))
     .when(showsMinus, (el) => el.child(iconButton(t, `sidebar-remove-${space.id}`, "minus", 18, (cx) => removeSpace(state, space.id, cx)).tooltip("Take out of this workspace. The space stays open.")));
 }
 
@@ -730,6 +731,7 @@ export function drawSidebar(state) {
   const t = theme();
   const isCollapsed = isNarrow();
   if (state.workspaces) publishTitle(state);
+  settleMarks();
   return v_flex()
     .id("sidebar-root")
     .size_full()
