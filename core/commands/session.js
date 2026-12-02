@@ -81,7 +81,7 @@ function sessionByRef(manifest, ref) {
   const [agent] = matches;
   if ((agent.tool ?? 'claude') !== 'claude') throw new HwsError(`${agent.session} is a ${agent.tool} session, and hws reads only Claude transcripts`);
   const transcript = agentTranscript(manifest, agent);
-  if (!existsSync(transcript)) throw new HwsError(`session ${agent.session} has no transcript at ${transcript}`);
+  if (!existsSync(transcript)) throw new HwsError(`session ${agent.session} has no transcript at ${transcript}. Claude Code deletes old transcripts, and hws doctor says after how long`);
   return { agent, transcript };
 }
 

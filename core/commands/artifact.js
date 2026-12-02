@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
-import { artifactOfFile, findArtifact, isInside, linkFor, moveBundle, moveDir, realOf, relocateArtifact } from '../artifacts.js';
+import { artifactOfFile, findArtifact, forgetUntracked, isInside, isUntracked, linkFor, moveBundle, moveDir, realOf, relocateArtifact } from '../artifacts.js';
 import { HwsError, UsageError } from '../errors.js';
 import { act, listLive } from '../herdr.js';
 import { listManifests, manifestOfSpace, updateManifest } from '../manifest.js';
@@ -100,6 +100,29 @@ export function artifactTrash(_flags, [id]) {
   return { data: { id, trashed: true }, text: `trashed ${id}` };
 }
 
+// Stops tracking an artifact of a workspace. A file or link stays where it is, and the workspace sets it aside,
+// so no write, declaration or scan tracks it again. A bundle hws wrote has no other home, so it goes to the Trash.
+export function artifactUntrack(_flags, [id]) {
+  if (!id) throw new UsageError('name the artifact to stop tracking');
+  const manifest = openArtifact(id);
+  if (manifest.id === STANDALONE) throw new HwsError(`${id} is unfiled, so use hws artifact trash ${id}`);
+  const artifact = manifest.artifacts.find((item) => item.id === id);
+  const pointer = artifact.type === 'file' || artifact.type === 'link';
+  const trashed = !pointer && Boolean(bundleRoot(manifest, artifact)) && existsSync(artifact.path);
+  if (trashed) moveToTrash([artifact.path]);
+  updateManifest(manifest.id, (draft) => {
+    draft.artifacts = draft.artifacts.filter((item) => item.id !== id);
+    for (const item of draft.artifacts) {
+      if (item.supersedes === id) item.supersedes = null;
+      if (item.reviewOf === id) item.reviewOf = null;
+    }
+    if (pointer && artifact.path) draft.untracked = [...new Set([...(draft.untracked ?? []), artifact.type === 'link' ? artifact.path : realOf(artifact.path)])];
+  });
+  const what = artifact.title || id;
+  const text = trashed ? `${manifest.name} no longer tracks ${what}, and its folder is in the Trash` : `${manifest.name} no longer tracks ${what}. ${pointer ? `${artifact.path} stays where it is` : 'It had no folder to move'}`;
+  return { data: { id, workspace: manifest.id, untracked: true, trashed, path: artifact.path ?? null }, text };
+}
+
 // Keep makes a round-trip kept work. The flag clears first, so a bundle that moves lands as kept work:
 // an unfiled one moves to a workspace, and one under a kept workspace's state root moves into its folder.
 export function artifactKeep(flags, [id]) {
@@ -184,6 +207,7 @@ function addPointer(flags) {
   const artifact = record(fields);
   updateManifest(manifest.id, (draft) => {
     draft.artifacts.push(artifact);
+    forgetUntracked(draft, artifact.path);
   });
   return { data: { ...artifact, workspace: manifest.id }, text: `registered ${artifact.id} at ${artifact.path}` };
 }
@@ -197,6 +221,7 @@ export function artifactAdd(flags) {
   const artifact = record({ type: 'file', title: flags.title || basename(path), path, prompt: path });
   updateManifest(manifest.id, (draft) => {
     draft.artifacts.push(artifact);
+    forgetUntracked(draft, realOf(path));
   });
   return { data: { ...artifact, workspace: manifest.id }, text: `registered ${artifact.id} at ${path}` };
 }
@@ -235,13 +260,16 @@ function trackReviewed(manifest, file, title) {
   const artifact = record(inPlaceFields(file, title));
   updateManifest(manifest.id, (draft) => {
     draft.artifacts.push(artifact);
+    forgetUntracked(draft, file);
   });
   return artifact;
 }
 
 // A deliverable an agent declared is tracked where it sits, as a draft until its output is ready.
 // A record that already tracks the file or link stays as it is, except that a draft becomes current.
+// One the person stopped tracking stays untracked, and the result is null.
 export function trackDeclared(manifest, { file, url, title, ready }) {
+  if (isUntracked(manifest, url ?? file)) return null;
   const existing = url ? manifest.artifacts.find((item) => item.path === url) : artifactOfFile(manifest, file);
   if (existing) {
     if (existing.status !== 'draft' || !ready) return existing;
@@ -259,8 +287,9 @@ export function trackDeclared(manifest, { file, url, title, ready }) {
 }
 
 // A document an agent wrote into the workspace's own notes or artifacts place is tracked where it sits.
-// A record that already tracks the file stays as it is.
+// A record that already tracks the file stays as it is. A file the person stopped tracking gives null.
 export function trackWritten(manifest, file, { draft = false } = {}) {
+  if (isUntracked(manifest, file)) return null;
   const existing = artifactOfFile(manifest, file);
   if (existing) return existing;
   const artifact = { ...record(inPlaceFields(file)), status: draft ? 'draft' : 'current' };

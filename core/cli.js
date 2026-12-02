@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
 
-import { artifactAdd, artifactKeep, artifactList, artifactMove, artifactScan, artifactSet, artifactTerminal, artifactTrash, link, review } from './commands/artifact.js';
-import { agentAdd, agentsList } from './commands/agents.js';
+import { artifactAdd, artifactKeep, artifactList, artifactMove, artifactScan, artifactSet, artifactTerminal, artifactTrash, artifactUntrack, link, review } from './commands/artifact.js';
+import { agentAdd, agentRemove, agentsList } from './commands/agents.js';
 import { ask } from './commands/ask.js';
 import { archive, unarchive } from './commands/archive.js';
 import { doctor } from './commands/doctor.js';
@@ -68,6 +68,7 @@ const ROUTES = [
   { path: ['session', 'read'], run: sessionRead, options: { workspace: text, turns: text, tools: flag }, positionals: 1 },
   { path: ['session', 'search'], run: sessionSearch, options: { workspace: text }, positionals: 'any' },
   { path: ['agent', 'add'], run: agentAdd, options: { session: text, folder: text, tool: text, workspace: text } },
+  { path: ['agent', 'remove'], run: agentRemove, options: { session: text, workspace: text } },
   {
     path: ['surface', 'open'],
     run: surfaceOpen,
@@ -98,6 +99,7 @@ const ROUTES = [
   { path: ['unfiled'], run: unfiledList, options: {} },
   { path: ['artifact', 'move'], run: artifactMove, options: { workspace: text }, positionals: 1 },
   { path: ['artifact', 'trash'], run: artifactTrash, options: {}, positionals: 1 },
+  { path: ['artifact', 'untrack'], run: artifactUntrack, options: {}, positionals: 1 },
   { path: ['artifact', 'keep'], run: artifactKeep, options: { workspace: text }, positionals: 1 },
   { path: ['artifact', 'list'], run: artifactList, options: { workspace: text } },
   { path: ['artifact', 'terminal'], run: artifactTerminal, options: {}, positionals: 1 },

@@ -7,7 +7,7 @@ import { conflictingParts } from '../agent-brief.js';
 import { checkout, commitsBehind, installedVersion, installVersion, recordInstall } from '../checkout.js';
 import { appHome, forks } from '../forks.js';
 import { compareVersions, herdrVersion, requiredHerdr } from '../herdr-version.js';
-import { home } from '../paths.js';
+import { claudeHome, home } from '../paths.js';
 
 const PLUGIN_ID = 'herdr-workspaces@herdr-workspaces';
 const SHIPPED = /\.(js|json|svg|py)$/;
@@ -136,6 +136,25 @@ function checkAgentBrief() {
   return { name, ok: true, note: true, detail: `${listed}, and its instructions conflict with Herdr Workspaces`, fix: 'Run hws migrate agent-brief' };
 }
 
+const TRANSCRIPT_DAYS = 365;
+const CLAUDE_DEFAULT_DAYS = 30;
+
+// Claude Code deletes a session's transcript once it is older than `cleanupPeriodDays`.
+// Recall and the tidy pass read those transcripts, so a short period loses a workspace's older sessions.
+function checkTranscripts() {
+  const name = 'Claude transcripts';
+  const file = join(claudeHome(), 'settings.json');
+  let days = null;
+  try {
+    days = JSON.parse(readFileSync(file, 'utf8')).cleanupPeriodDays;
+  } catch {
+    // No settings file reads as Claude Code's default.
+  }
+  if (Number.isFinite(days) && days >= TRANSCRIPT_DAYS) return { name, ok: true, detail: `kept for ${days} days` };
+  const period = Number.isFinite(days) ? `${days} days` : `${CLAUDE_DEFAULT_DAYS} days, its default`;
+  return { name, ok: true, note: true, detail: `Claude Code deletes them after ${period}, and workspace recall and tidy read them`, fix: `Set "cleanupPeriodDays": 3650 in ${file}` };
+}
+
 // Being behind is news, not a broken install, so it never fails the report.
 function checkUpdates() {
   const name = 'Updates';
@@ -193,6 +212,7 @@ export function doctor({ record = false } = {}) {
     checkApp(),
     checkPlugin(),
     checkAgentBrief(),
+    checkTranscripts(),
     checkUpdates(),
     checkForks(),
   ];

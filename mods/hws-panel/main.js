@@ -332,6 +332,15 @@ export default class Panel extends View {
     }, cx);
   }
 
+  // The workspace stops counting the session. `hws agent add` brings it back.
+  dropAgent(workspace, agent, cx) {
+    this.act(`drop-${agent.session}`, async (cx) => {
+      await hws(["agent", "remove", "--session", agent.session, "--workspace", workspace.id]);
+      this.refresh(cx);
+      return "Removed the session from this workspace. Its transcript stays.";
+    }, cx);
+  }
+
   // With a pass already live, hws asks it to read the packet again.
   startTidy(workspace, cx) {
     this.act("tidy", async (cx) => {

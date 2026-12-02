@@ -456,13 +456,16 @@ export function artifactsSection({ t, host, workspace, now }) {
 const AGENT_ROWS = 5;
 
 // One row per logged session. A click focuses a running one or resumes it in its own folder.
+// An ended one can leave the workspace's count, which keeps its transcript.
 function agentRow(t, host, workspace, agent, now) {
   const isActive = agent.status === "active";
   const title = (agent.title ?? "").replace(/\s+/g, " ").trim() || `Session ${agent.session.slice(0, 8)}`;
   const also = agent.alsoIn?.length ? `also in ${agent.alsoIn.map((w) => w.name).join(", ")}` : null;
   const when = isActive ? "running" : agent.activeAt ? ago(now - agent.activeAt) : null;
-  return h_flex()
+  const open = h_flex()
     .id(`agent-${agent.session}`)
+    .flex_1()
+    .min_w(0)
     .h(22)
     .px(8)
     .gap(6)
@@ -475,6 +478,24 @@ function agentRow(t, host, workspace, agent, now) {
     .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(isActive ? t.foreground : t.muted).child(title))
     .when(Boolean(agent.role), (el) => el.child(pill(t, agent.role)))
     .child(div().flex_none().text_size(11).text_color(t.dim).child([also, when].filter(Boolean).join(" · ")));
+  if (isActive) return open;
+  const drop = div()
+    .id(`agent-drop-${agent.session}`)
+    .flex_none()
+    .w(18)
+    .h(18)
+    .flex()
+    .items_center()
+    .justify_center()
+    .rounded(5)
+    .text_size(12)
+    .text_color(t.dim)
+    .cursor_pointer()
+    .hover((st) => st.bg(t.hover).text_color(t.foreground))
+    .tooltip("Remove from this workspace. The session's transcript stays.")
+    .on_click((_e, cx) => host.dropAgent(workspace, agent, cx))
+    .child("×");
+  return h_flex().gap(2).items_center().child(open).child(drop);
 }
 
 const agentLogFor = (host, workspace) => (host.agentLog?.workspaceId === workspace.id ? host.agentLog.agents : null);

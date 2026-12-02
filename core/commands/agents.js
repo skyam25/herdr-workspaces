@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 
 import { sessionOfTerminal } from '../agent-session.js';
-import { agentTranscript, findTranscript, logAgent, workspaceAgents } from '../agents.js';
+import { agentTranscript, findTranscript, logAgent, seedAgents, workspaceAgents } from '../agents.js';
 import { HwsError, UsageError } from '../errors.js';
 import { listLocalTerminals } from '../herdr.js';
 import { listManifests, updateManifest } from '../manifest.js';
@@ -123,4 +123,28 @@ export function agentAdd(flags) {
   });
   const data = { workspace: manifest.id, session, folder: where.folder, existing: !added };
   return { data, text: added ? `logged ${session} in ${manifest.name}` : `${manifest.name} already logs ${session}` };
+}
+
+// An id, or the start of one that names a single session the workspace counts.
+function loggedSession(manifest, ref) {
+  const agents = workspaceAgents(manifest);
+  const exact = agents.filter((item) => item.session === ref);
+  const matches = exact.length > 0 ? exact : agents.filter((item) => item.session.startsWith(ref));
+  if (matches.length === 0) throw new HwsError(`no session ${ref} in ${manifest.name}. hws agents lists them`);
+  if (matches.length > 1) throw new HwsError(`${ref} matches ${matches.length} sessions in ${manifest.name}, so give more of the id`);
+  return matches[0].session;
+}
+
+// Drops a session from what the workspace counts. Its entry stays, marked, so the session's next start leaves it out too.
+export function agentRemove(flags) {
+  const manifest = resolveWorkspace(flags);
+  const session = loggedSession(manifest, requireFlag(flags, 'session'));
+  updateManifest(manifest.id, (draft) => {
+    seedAgents(draft);
+    draft.agents.find((item) => item.session === session).dropped = true;
+  });
+  return {
+    data: { workspace: manifest.id, session, dropped: true },
+    text: `${manifest.name} no longer counts ${session}. Its transcript stays where it is, and hws agent add --session ${session} brings it back`,
+  };
 }

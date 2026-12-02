@@ -143,3 +143,57 @@ test('scan lists what the workspace sessions declared, with their titles, and no
   box.json(['artifact', 'add', '--url', URL, '--workspace', manifest.id]);
   assert.deepEqual(candidatesOf(box, manifest).map((item) => item.title), ['Kickoff brief']);
 });
+
+test('untrack sets a file aside, so no write, declaration or scan tracks it again', (t) => {
+  const box = sandbox(t);
+  const manifest = box.app();
+  const terminal = manifest.terminals[0].terminal;
+  box.json(['register', '--terminal', terminal, '--session', 's1', '--folder', manifest.folder]);
+  const env = { HC_TERMINAL_ID: terminal, CLAUDE_CODE_SESSION_ID: 's1' };
+  const note = join(box.json(['place', 'notes', '--workspace', manifest.id]).path, 'briefing.md');
+  writeFileSync(note, '# Briefing');
+  const ids = () => box.manifest(manifest.id).artifacts.map((item) => item.id);
+  const touch = () => box.hws(['output', 'touch', '--path', note], env);
+
+  touch();
+  const [id] = ids();
+  const newer = box.json(['artifact', 'add', '--url', URL, '--workspace', manifest.id]);
+  box.json(['artifact', 'set', newer.id, '--supersedes', id]);
+
+  const result = box.json(['artifact', 'untrack', id]);
+  assert.deepEqual({ untracked: result.untracked, trashed: result.trashed }, { untracked: true, trashed: false });
+  assert.equal(existsSync(note), true);
+  assert.deepEqual(ids(), [newer.id]);
+  assert.equal(box.manifest(manifest.id).artifacts[0].supersedes, null);
+
+  touch();
+  box.hws(['output', 'add', '--title', 'Briefing', '--path', note, '--status', 'ready'], env);
+  assert.deepEqual(ids(), [newer.id]);
+  assert.deepEqual(box.json(['artifact', 'scan', '--workspace', manifest.id]).candidates.map((item) => item.path), []);
+
+  // Asking for it by name tracks it again, and writes then find it tracked.
+  const again = box.json(['artifact', 'add', '--file', note, '--in-place', '--workspace', manifest.id]);
+  assert.equal(box.manifest(manifest.id).untracked, undefined);
+  touch();
+  assert.deepEqual(ids(), [newer.id, again.id]);
+
+  // A link is set aside the same way, and an unfiled artifact has its own command.
+  box.json(['artifact', 'untrack', newer.id]);
+  assert.deepEqual(box.manifest(manifest.id).untracked, [URL]);
+  assert.equal(box.hws(['artifact', 'untrack', 'nope']).code, 1);
+});
+
+test('untrack sends a bundle hws wrote to the Trash', (t) => {
+  const box = sandbox(t);
+  const manifest = box.app();
+  const bundle = join(box.json(['place', 'artifacts', '--workspace', manifest.id]).path, 'sketch-a1');
+  mkdirSync(bundle, { recursive: true });
+  writeFileSync(join(bundle, 'prompt.md'), 'Sketch');
+  box.rewriteManifest(manifest.id, (saved) => ({ ...saved, artifacts: [{ id: 'a1', type: 'board', title: 'Sketch', path: bundle, prompt: join(bundle, 'prompt.md'), status: 'current', supersedes: null }] }));
+
+  const result = box.hws(['artifact', 'untrack', 'a1']);
+  assert.match(result.stdout, /demo no longer tracks Sketch, and its folder is in the Trash/);
+  assert.equal(existsSync(bundle), false);
+  assert.deepEqual(box.manifest(manifest.id).artifacts, []);
+  assert.equal(box.manifest(manifest.id).untracked, undefined);
+});

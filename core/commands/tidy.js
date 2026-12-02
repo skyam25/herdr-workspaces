@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
 import { agentTranscript, workspaceAgents } from '../agents.js';
@@ -161,9 +161,11 @@ function parseLog(text) {
 }
 
 // Autosaved drafts and the note's own records are not work the note should catch up on.
+// A commit that only saves tracked artifacts adds nothing either, because each artifact already counts.
 function isBookkeeping(manifest, top, files) {
-  const places = ['scratch', 'current', 'decisions', 'history'].map((role) => placeOf(manifest, role).path).filter(Boolean).map(realOf);
-  return files.length > 0 && files.every((file) => places.some((place) => isInside(place, join(top, file))));
+  const places = ['scratch', 'current', 'decisions', 'history'].map((role) => placeOf(manifest, role).path).filter(Boolean);
+  const tracked = manifest.artifacts.filter((item) => item.type !== 'link' && isAbsolute(item.path ?? '')).map((item) => item.path);
+  return files.length > 0 && files.every((file) => [...places, ...tracked].some((path) => isInside(path, join(top, file))));
 }
 
 function workCommits(manifest, folder, text) {
