@@ -83,3 +83,63 @@ test('a throwaway has nothing to scan', (t) => {
   const box = sandbox(t);
   assert.deepEqual(box.json(['artifact', 'scan', '--workspace', box.throwaway().id]).candidates, []);
 });
+
+const candidatesOf = (box, manifest) => box.json(['artifact', 'scan', '--workspace', manifest.id]).candidates;
+const placeOf = (box, manifest, role) => box.json(['place', role, '--workspace', manifest.id]).path;
+
+test('scan lists loose documents in the artifacts and notes places, and never a bundle or a side file', (t) => {
+  const box = sandbox(t);
+  const manifest = box.app();
+  const artifacts = placeOf(box, manifest, 'artifacts');
+  const notes = placeOf(box, manifest, 'notes');
+  writeFileSync(join(artifacts, 'plan.md'), '# Plan');
+  writeFileSync(join(artifacts, 'plan.md.feedback.md'), 'log');
+  writeFileSync(join(artifacts, 'data.json'), '{}');
+  writeFileSync(join(notes, 'ideas.md'), '# Ideas');
+  mkdirSync(join(notes, 'kickoff-a1'));
+  writeFileSync(join(notes, 'kickoff-a1', 'note.md'), '# Bundle');
+
+  const found = candidatesOf(box, manifest);
+  assert.deepEqual(found.map((item) => [item.kind, item.origin, item.path]).sort(), [
+    ['file', 'place', join(artifacts, 'plan.md')],
+    ['file', 'place', join(notes, 'ideas.md')],
+  ]);
+
+  box.json(['artifact', 'add', '--file', join(artifacts, 'plan.md'), '--workspace', manifest.id]);
+  assert.deepEqual(candidatesOf(box, manifest).map((item) => item.path), [join(notes, 'ideas.md')]);
+});
+
+test('scan lists what the workspace sessions declared, with their titles, and nothing a sibling declared', (t) => {
+  const box = sandbox(t);
+  const manifest = box.app();
+  const sibling = box.json(['new', 'workspace', '--name', 'sibling', '--folder', manifest.folder]);
+  box.transcript(manifest, 'mine');
+  box.transcript(sibling, 'theirs');
+  writeFileSync(join(manifest.folder, 'brief.md'), '# Brief');
+  const declared = (ref, extra) => ({ ref, kind: 'markdown', tier: 'declared', status: 'ready', declaredAt: 1, ...extra });
+  const outputs = join(manifest.folder, '.feedback', 'outputs');
+  mkdirSync(outputs, { recursive: true });
+  writeFileSync(
+    join(outputs, 'mine.json'),
+    JSON.stringify({
+      version: 1,
+      outputs: [
+        declared('brief.md', { title: 'Kickoff brief' }),
+        declared('gone.md', { title: 'Gone' }),
+        declared(URL, { kind: 'artifact', url: URL, title: 'Live brief' }),
+        { ref: 'touched.md', kind: 'markdown', tier: 'detected', writes: 1 },
+      ],
+    }),
+  );
+  writeFileSync(join(outputs, 'theirs.json'), JSON.stringify({ version: 1, outputs: [declared('https://claude.ai/artifact/other', { kind: 'artifact', url: 'https://claude.ai/artifact/other', title: 'Feed plan' })] }));
+  writeFileSync(join(manifest.folder, 'touched.md'), 'x');
+
+  assert.deepEqual(candidatesOf(box, manifest).map(({ kind, origin, title, url, path }) => ({ kind, origin, title, at: url ?? path })), [
+    { kind: 'link', origin: 'output', title: 'Live brief', at: URL },
+    { kind: 'file', origin: 'output', title: 'Kickoff brief', at: join(manifest.folder, 'brief.md') },
+  ]);
+  assert.deepEqual(candidatesOf(box, sibling).map((item) => item.title), ['Feed plan']);
+
+  box.json(['artifact', 'add', '--url', URL, '--workspace', manifest.id]);
+  assert.deepEqual(candidatesOf(box, manifest).map((item) => item.title), ['Kickoff brief']);
+});

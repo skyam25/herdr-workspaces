@@ -29,8 +29,8 @@ const PLACES_SENTENCE =
 const FRESHNESS = "Current is 3 sessions and 2 artifacts behind, last tidied Nov 3.";
 
 // A fake `hws tidy status --json` body with the given places and line.
-function status({ places = PLACES, line = FRESHNESS } = {}) {
-  const body = { tidiedAt: null, stage: null, behind: { sessions: 3, artifacts: 2, commits: 0, cards: 0 }, items: [], live: false, places, line };
+function status({ places = PLACES, writers = {}, line = FRESHNESS } = {}) {
+  const body = { tidiedAt: null, stage: null, behind: { sessions: 3, artifacts: 2, commits: 0, cards: 0 }, items: [], live: false, places, writers, line };
   return `echo '${JSON.stringify(body)}'`;
 }
 
@@ -123,10 +123,16 @@ const OUTPUTS =
 
 // Every Herdr app terminal ends with these three paragraphs, in a workspace or not.
 const ASK =
-  "When a request leaves real choices open and the answers would change what you build, run `hws ask` with 1 to 8 questions as JSON on stdin or with `--file`, then end the turn. Each question is `{id, text, kind, options}`, where kind is `options` for 2 to 4 short choices, `select` for up to 6 or `text` for an open answer. The answers arrive as your next prompt. Run `~/.local/bin/hws` if `hws` is not on PATH.";
+  "When a request leaves real choices open and the answers would change what you build, run `hws ask` with 1 to 8 questions as JSON on stdin or with `--file`, then end the turn. Each question is `{id, text, kind, options}`, where kind is `options` for 2 to 4 short choices, `select` for up to 6 or `text` for an open answer. The answers arrive as your next prompt.";
 const PASTE =
   "When the person asks for text to paste somewhere else, such as a message, an email or a post, write it to a Markdown file instead of printing it, and open it with `hws surface open --type note --file F --terminal $HC_TERMINAL_ID`, then end the turn. In a workspace, put the file in `hws place scratch`. The note's Copy button copies it as rich text. When they ask for changes, edit the same file, because the open note reloads it.";
-const HERDR_TAIL = `${NOTE_EDITOR}\n\n${PASTE}\n\n${OUTPUTS}\n\n${ASK}`;
+// The test PATH holds no hws, so the hook says how to reach it.
+const HWS_PATH = "`hws` is not on this session's PATH, so run it as `~/.local/bin/hws`.";
+const HERDR_TAIL = `${NOTE_EDITOR}\n\n${PASTE}\n\n${OUTPUTS}\n\n${ASK}\n\n${HWS_PATH}`;
+const WORKSPACE_OUTPUTS =
+  "When the person asks for a doc, brief, report, spec, page or deck, write it as a Markdown or HTML file in this workspace's artifacts place, docs/. This workspace keeps its work on disk, so do this even when a document connector such as Claude Docs or Google Docs is available. Make a web document only when the person names one, such as a Claude Doc. Run `hws output add --title T --path P --status drafting` as you start it, and run it again with `--status ready` when it is done. Use `--url U` in place of `--path` for a web document. That lists it under Outputs in Herdr's right panel and tracks it in this workspace. Outputs already lists every document you write as touched, so declare only the deliverable the person asked for. Never declare code, config or tests.";
+const DECISIONS_TEXT = "offer to log it, and on their yes run `hws decision add --title X --why Y`";
+const RECALL_TEXT = "run `hws session search WORDS`, then `hws session read SESSION --turns N`";
 const TERMINAL =
   "This session runs in the Herdr terminal t13, and the person sees that address in this pane's header. When the person names a terminal by an address such as `t7`, or `machine/t7` on another machine, it is a herdr-core address. Pass it straight to `hc read`, `hc send` or `--terminal`, and run `hc ls` to list every live terminal. A tab name is not an address, because one tab can hold several terminals. `hc --skill` prints the full hc manual. The older `herdr` command, `HERDR_ENV` and pane ids belong to the Herdr TUI and do not work here.";
 
@@ -365,6 +371,59 @@ describe("session-start hook", () => {
 
     assert.ok(context.endsWith("To get the person's comments on a page or document you wrote, run `hws review FILE` with an .html or .md file, then end the turn. It opens beside this agent, and their comments arrive as your next prompt. Never open it with --standalone, because that pane has no agent to answer. When the person only wants to read or edit a Markdown file, open it in a note instead." + `\n\n${HERDR_TAIL}`));
     assert.ok(!contextOf(run(HOOK)).includes("hws review"));
+  });
+
+  it("sends a requested document to the artifacts place in a kept workspace", () => {
+    homeStub({ tidy: status() });
+    const context = contextOf(run(HOOK, { bundle: HERDR_APP }));
+
+    assert.ok(context.includes(WORKSPACE_OUTPUTS));
+    assert.ok(!context.includes(OUTPUTS));
+  });
+
+  it("keeps the plain outputs paragraph when another tool writes the artifacts place", () => {
+    homeStub({ tidy: status({ writers: { artifacts: "pmos" } }) });
+    const context = contextOf(run(HOOK, { bundle: HERDR_APP }));
+
+    assert.ok(context.includes(OUTPUTS));
+    assert.ok(!context.includes("artifacts place"));
+  });
+
+  it("teaches the decision log and session recall in a kept workspace", () => {
+    homeStub({ tidy: status({ places: { ...PLACES, decisions: `${FOLDER}/decisions` } }) });
+    const context = contextOf(run(HOOK));
+
+    assert.ok(context.includes(DECISIONS_TEXT));
+    assert.ok(context.includes("do not save the decision to your own memory files"));
+    assert.ok(context.includes(RECALL_TEXT));
+  });
+
+  it("leaves out the decision rule when another tool writes the log or the place is unset", () => {
+    homeStub({ tidy: status({ places: { ...PLACES, decisions: `${FOLDER}/decisions` }, writers: { decisions: "pmos" } }) });
+    assert.ok(!contextOf(run(HOOK)).includes(DECISIONS_TEXT));
+
+    homeStub({ tidy: status() });
+    assert.ok(!contextOf(run(HOOK)).includes(DECISIONS_TEXT));
+  });
+
+  it("gives no decision or recall rule outside a kept workspace", () => {
+    homeStub({ tidy: status({ places: { current: null, artifacts: null, scratch: null } }) });
+    const context = contextOf(run(HOOK, { bundle: HERDR_APP }));
+
+    assert.ok(!context.includes(DECISIONS_TEXT));
+    assert.ok(!context.includes(RECALL_TEXT));
+    assert.ok(context.includes(OUTPUTS));
+  });
+
+  it("says how to reach hws only when the session's PATH lacks it", () => {
+    homeStub();
+    assert.ok(contextOf(run(HOOK, { bundle: HERDR_APP })).endsWith(HWS_PATH));
+
+    const onPath = join(dir, "on-path");
+    stub(onPath);
+    const context = contextOf(run(HOOK, { bundle: HERDR_APP, path: `${onPath}:${nodeBin}:/usr/bin:/bin` }));
+    assert.ok(!context.includes("not on this session's PATH"));
+    assert.ok(!context.includes("~/.local/bin/hws"));
   });
 
   it("never mentions Agent Brief", () => {

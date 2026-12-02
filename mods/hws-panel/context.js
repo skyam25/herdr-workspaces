@@ -201,8 +201,13 @@ export function backlog(status) {
 // The live pass, the manifest's `tidy` while its terminal runs.
 export const livePass = (status) => (status?.live?.terminal ? status.live : null);
 
-// Newest first, with superseded ones held apart so the section can fold them.
-export const isNote = (artifact) => artifact.type === "note";
+// A note the person wrote in a note window, or a file an agent wrote straight into the notes place.
+export function isNote(artifact, notesPlace = null) {
+  if (artifact.type === "note") return true;
+  if (artifact.type !== "file" || artifact.role || !notesPlace || typeof artifact.path !== "string") return false;
+  const folder = `${notesPlace.replace(/\/+$/, "")}/`;
+  return artifact.path.startsWith(folder) && !artifact.path.slice(folder.length).includes("/");
+}
 
 export const isFeedback = (artifact) => artifact.role === "feedback";
 

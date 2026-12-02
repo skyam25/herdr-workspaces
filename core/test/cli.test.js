@@ -31,3 +31,18 @@ test('help exits 0 and lists commands', (t) => {
   assert.equal(result.code, 0);
   assert.match(result.stdout, /surface done/);
 });
+
+test('another Herdr core needs its own state root', (t) => {
+  const box = sandbox(t);
+  const other = { HC_SESSION: 'measure', HWS_HOME: '' };
+
+  const refused = box.hws(['parent'], other);
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /HC_SESSION is measure, a separate Herdr core, and HWS_HOME is not set/);
+  assert.equal(JSON.parse(box.hws(['surface', 'list', '--json'], other).stdout).error.startsWith('HC_SESSION is measure'), true);
+  assert.equal(box.hws(['surface', 'cli', '--', 'status'], other).code, 1);
+
+  assert.equal(box.hws(['parent'], { HC_SESSION: 'measure' }).code, 0);
+  assert.equal(box.hws(['parent'], { HC_SESSION: 'default', HWS_HOME: '' }).code, 0);
+  assert.equal(box.hws(['--help'], other).code, 0);
+});

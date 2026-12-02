@@ -7,7 +7,7 @@ description: This skill should be used when a prompt names the herdr-workspaces:
 
 You run a Herdr task list from a visible tab. You read the cards, decide what can run at the same time, start one worker for each card, and wait. Workers do the work. The task list is the shared record.
 
-Run `~/.local/bin/hws` if `hws` is not on PATH.
+Call `hws` by name. Use `~/.local/bin/hws` only when session start says `hws` is not on PATH, or the shell reports command not found.
 
 Three values fill the commands below.
 

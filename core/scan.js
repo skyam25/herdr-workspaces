@@ -1,11 +1,14 @@
-// Finds existing work a kept workspace does not track yet: output files under its
-// home, files its documents link to, and web documents those documents name.
+// Finds existing work a kept workspace does not track yet: documents written straight
+// into its artifacts and notes places, deliverables its sessions declared, output files
+// under its home, files its documents link to, and web documents those documents name.
 
 import { closeSync, existsSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 
-import { isTrackedWork } from './artifacts.js';
-import { allPlaces, homeOf, isKept } from './places.js';
+import { workspaceAgents } from './agents.js';
+import { isTrackedWork, realOf } from './artifacts.js';
+import { outputsFileOf, readOutputs, safeId } from './output-files.js';
+import { allPlaces, homeOf, isForeign, isKept, placeOf } from './places.js';
 
 const MAX_DEPTH = 4;
 const MAX_ENTRIES = 5000;
@@ -15,6 +18,7 @@ const MAX_SHOWN = 40;
 
 const OUTPUT = /\.(html?|pptx|potx|key|pdf|docx|xlsx|excalidraw)$/i;
 const READS_LINKS = /\.(md|markdown|html?)$/i;
+const DOCUMENT = /\.(md|markdown|mdx|html?|pptx|potx|key|pdf|docx|xlsx|excalidraw)$/i;
 export const SIDE_FILE = /\.(feedback|outline)\.md$/i;
 const FIRST = /^(readme|current)\b/i;
 const WEB = /https:\/\/(?:claude\.ai\/(?:code\/)?artifact\/[\w-]+|docs\.google\.com\/(?:document|presentation|spreadsheets)\/d\/[\w-]+|[\w-]+\.sharepoint\.com\/[^\s)"'<>]+|(?:www\.)?figma\.com\/[^\s)"'<>]+)/g;
@@ -126,19 +130,77 @@ function trackedOf(manifest) {
   return manifest.artifacts.filter(isTrackedWork).map(({ id, type, title, path, status }) => ({ id, type, title: title ?? null, path, status: status ?? 'current' }));
 }
 
+const isLooseDocument = (name) => !name.startsWith('.') && DOCUMENT.test(name) && !SIDE_FILE.test(name);
+
+// The artifacts and notes places that hws writes. A document an agent leaves there belongs to the workspace.
+function ownPlaces(manifest) {
+  return ['artifacts', 'notes'].map((role) => placeOf(manifest, role)).filter(({ path, writer }) => path && !isForeign(writer)).map(({ path }) => path);
+}
+
+// True for a document that sits directly in one of those places. Bundles are folders, so only loose files count.
+export function isPlaceDocument(manifest, file) {
+  const real = realOf(file);
+  return isLooseDocument(basename(real)) && ownPlaces(manifest).some((place) => realOf(place) === dirname(real));
+}
+
+function placeFiles(manifest) {
+  const found = [];
+  for (const path of ownPlaces(manifest)) {
+    let entries;
+    try {
+      entries = readdirSync(path, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isFile() && isLooseDocument(entry.name)) found.push({ path: join(path, entry.name), title: null, foundIn: null, origin: 'place' });
+    }
+  }
+  return found;
+}
+
+// What the workspace's sessions declared with `hws output add`. A declared file that is gone names nothing.
+function declaredOutputs(manifest) {
+  const files = [];
+  const web = [];
+  for (const agent of workspaceAgents(manifest)) {
+    if (!safeId(agent.session)) continue;
+    const folder = agent.folder ?? manifest.folder;
+    for (const output of readOutputs(outputsFileOf(folder, agent.session))) {
+      if (output.tier !== 'declared') continue;
+      if (output.url) web.push({ kind: 'link', url: output.url, title: output.title ?? null, foundIn: null, origin: 'output' });
+      else if (existsSync(join(folder, output.ref))) files.push({ path: join(folder, output.ref), title: output.title ?? null, foundIn: null, origin: 'output' });
+    }
+  }
+  return { files, web };
+}
+
+// The first mention of a path or link wins, so a declared title beats a bare file name.
+function firstOf(items, key) {
+  const seen = new Set();
+  return items.filter((item) => {
+    const id = key(item);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
 function candidatesOf(manifest, tracked) {
   const home = homeOf(manifest);
   const taken = new Set(tracked.map((item) => realOrSame(item.path ?? '')));
   const note = allPlaces(manifest).current;
   const files = walk(home, skippedPlaces(manifest));
   const { files: linked, web } = linkedFrom(documentsToRead(files), home);
+  const declared = declaredOutputs(manifest);
   const owned = files.filter((path) => OUTPUT.test(path)).map((path) => ({ path, title: linked.get(path)?.title ?? null, foundIn: linked.get(path)?.foundIn ?? null, origin: 'folder' }));
   const reached = [...linked].filter(([path]) => !owned.some((item) => item.path === path)).map(([path, { title, foundIn }]) => ({ path, title, foundIn, origin: 'linked' }));
-  const local = [...owned, ...reached]
+  const local = firstOf([...declared.files, ...placeFiles(manifest), ...owned, ...reached], (item) => realOrSame(item.path))
     .filter(({ path }) => path !== note && !taken.has(realOrSame(path)))
     .map((item) => ({ kind: 'file', ...item, modifiedAt: statSync(item.path).mtimeMs }))
     .sort((a, b) => b.modifiedAt - a.modifiedAt);
-  return [...[...web.values()].filter(({ url }) => !taken.has(url)), ...local];
+  const links = firstOf([...declared.web, ...web.values()], (item) => item.url).filter(({ url }) => !taken.has(url));
+  return [...links, ...local];
 }
 
 // Candidates are only suggestions. The person picks which become artifacts.

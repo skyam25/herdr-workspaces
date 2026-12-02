@@ -7,7 +7,7 @@ description: This skill should be used when the user mentions a workspace, a Her
 
 A workspace is one or more separate Herdr spaces with one manifest. The manifest is the source of truth for its spaces, tabs, terminals, surfaces and artifacts. Only `hws` writes the manifest, so never edit `workspace.json` by hand.
 
-Run `~/.local/bin/hws` if `hws` is not on PATH.
+Call `hws` by name. Use `~/.local/bin/hws` only when session start says `hws` is not on PATH, or the shell reports command not found.
 
 ## Read the workspace
 
@@ -37,13 +37,36 @@ Read the manifest before inferring anything from the folder or git state. If `$H
 
 To update the current note, or to catch up on where the work stands, load the `herdr-workspaces:tidy` skill. It starts a pass in this session with `hws tidy start --here`. Never rewrite the note yourself.
 
-Put every document, note and artifact you write for this workspace in one of these places, and register a finished file with `hws artifact add --file F --title X`. Register work that lives elsewhere without moving it, with `hws artifact add --file F --in-place --title X` for a file or `hws artifact add --url URL --title X` for a claude.ai artifact or other web document. A temp folder is only for throwaway work. `hws` resolves these under the workspace's own folder, which can sit below the folder you run in.
+Put every document, note and artifact you write for this workspace in one of these places. A temp folder is only for throwaway work. `hws` resolves these under the workspace's own folder, which can sit below the folder you run in.
+
+A document the person asks for is a Markdown or HTML file in the `artifacts` place. This workspace keeps its work on disk, so write the file even when a document connector such as Claude Docs or Google Docs is available. Make a web document only when the person names one.
+
+| Work | Track it with |
+|---|---|
+| The deliverable the person asked for | `hws output add`, under Declare outputs below. In a kept workspace it also tracks the file or link as an artifact |
+| A document you write straight into the `notes` or `artifacts` place | Nothing. The workspace tracks it as you write it, and the Workspace panel lists it |
+| Another finished file that should move into a place | `hws artifact add --file F --title X` |
+| A file that lives elsewhere and should stay there | `hws artifact add --file F --in-place --title X` |
+| A claude.ai artifact or other web document | `hws artifact add --url URL --title X` |
 
 To change that folder, run `hws set --home PATH`. PATH must already exist. `hws set --home ""` puts the files back in the folder you run in. The change moves no files and only sets where new work lands, so tell the person if existing work should move too.
 
-Session start names the current, notes, artifacts and scratch paths. Run `hws place ROLE` before you write into a place. It prints the absolute path, creates the `artifacts` or `scratch` folder on first use, and prints nothing when the role is unset.
+Session start names the current, notes, artifacts and scratch paths. Run `hws place ROLE` before you write into a place. It prints the absolute path, creates the `artifacts`, `notes` or `scratch` folder on first use, and prints nothing when the role is unset.
 
-When the person lands a decision mid-session, such as "we're going with X", offer to log it. Exploring is not deciding, so never log an option they are still weighing, and log nothing without their yes. On yes, run `hws decision add --title X --why Y [--decided-at YYYY-MM-DD] [--cites card:ID,commit:SHA] [--replaces D-001]`, and find what it replaces with `hws decision list`. Then you may add one dated line with a cite under Decisions in force in the current note, such as `- 2026-11-08 Notes open in their own window [commit:ba7d965]`, and remove any line the decision replaced. A cite is `[card:ID]`, `[session:ID]`, `[commit:SHA]`, `[artifact:ID]` or `[file:PATH]`. Cites belong only in the current note and the decision log, so never put them in documents, pages or other artifacts you write. Change nothing else in the note, because the tidy pass rewrites the whole note when the person runs it. A throwaway has no current note, so `hws place current` prints nothing there.
+When the person lands a decision mid-session, such as "we're going with X", offer to log it. Exploring is not deciding, so never log an option they are still weighing, and log nothing without their yes. On yes, run `hws decision add --title X --why Y [--decided-at YYYY-MM-DD] [--cites card:ID,commit:SHA] [--replaces D-001]`, and find what it replaces with `hws decision list`. Then you may add one dated line with a cite under Decisions in force in the current note, such as `- 2026-11-08 Notes open in their own window [commit:ba7d965]`, and remove any line the decision replaced. A cite is `[card:ID]`, `[session:ID]`, `[commit:SHA]`, `[artifact:ID]` or `[file:PATH]`. Cites belong only in the current note and the decision log, so never put them in documents, pages or other artifacts you write. Change nothing else in the note, because the tidy pass rewrites the whole note when the person runs it. The decision log is the workspace's record and every later session reads it, so never save a workspace decision to your own memory files instead. A throwaway has no current note, so `hws place current` prints nothing there.
+
+## Recall earlier sessions
+
+The workspace logs every agent session that ran in it. Use these to answer what was said or done before, and never parse a transcript file yourself.
+
+| Command | Shows |
+|---|---|
+| `hws agents` | The workspace's sessions, each with its title, last activity and id |
+| `hws session search WORDS` | The turns whose prompt or reply holds every word, newest first, each with its session id and turn number |
+| `hws session read SESSION` | One session's conversation by turn, with the files each turn wrote. SESSION is an id or the start of one |
+| `hws session read SESSION --turns 3-5` | Only those turns. `--turns` takes numbers and ranges, such as `2` or `1,4-6`. Add `--tools` to list every tool call |
+
+A question about what was said earlier is a recall, so it needs no tidy pass. Load `herdr-workspaces:tidy` only to update the current note or to catch up on where the work stands.
 
 ## Kinds
 
@@ -239,6 +262,8 @@ hws output add --title "Pricing memo" --path docs/pricing.md --status drafting
 - Never declare code, config, tests or other files that serve the code.
 
 Outputs already lists every Markdown, HTML, PDF and Office file you write under Touched, so never declare a file just to list it.
+
+In a kept workspace a declared file or link also becomes an artifact, a draft while the output is `drafting` and current once it is `ready`. A file is tracked once it exists, so declare `ready` after you write it. Files in the scratch, decisions and history places and the current note are never tracked this way.
 
 ## Ask the user questions
 

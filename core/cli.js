@@ -15,6 +15,7 @@ import { outputAdd, outputs, outputTouch } from './commands/outputs.js';
 import { orchestratorStart, orchestratorStatus, orchestratorStop } from './commands/orchestrator.js';
 import { find, reopen } from './commands/retired.js';
 import { decisionAdd, decisionList } from './commands/decision.js';
+import { sessionRead, sessionSearch } from './commands/session.js';
 import { tidyApply, tidyStart, tidyStatus, tidyStop } from './commands/tidy.js';
 import { boardAdd, boardOpen, spaceAdd, spaceMatch, spaceMove, spaceRemove } from './commands/spaces.js';
 import { surfaceDiscard, surfaceDone, surfaceFocus, surfaceList, surfaceMove, surfaceOpen, surfacePop, surfaceResume, surfaceCli, surfaceSave, surfaceSocket, surfaceTargets, unfiledList } from './commands/surface.js';
@@ -35,7 +36,7 @@ import {
   todoStatus,
 } from './commands/todo.js';
 import { modelsSet, modelsShow } from './commands/models.js';
-import { UsageError } from './errors.js';
+import { HwsError, UsageError } from './errors.js';
 
 const text = { type: 'string' };
 const flag = { type: 'boolean' };
@@ -64,6 +65,8 @@ const ROUTES = [
   { path: ['output', 'touch'], run: outputTouch, hidden: true, options: { path: text, origin: text } },
   { path: ['outline', 'new'], run: outlineNew, options: { target: text, path: text, kind: text, terminal: text }, positionals: 'any' },
   { path: ['agents'], run: agentsList, options: { workspace: text, session: text } },
+  { path: ['session', 'read'], run: sessionRead, options: { workspace: text, turns: text, tools: flag }, positionals: 1 },
+  { path: ['session', 'search'], run: sessionSearch, options: { workspace: text }, positionals: 'any' },
   { path: ['agent', 'add'], run: agentAdd, options: { session: text, folder: text, tool: text, workspace: text } },
   {
     path: ['surface', 'open'],
@@ -223,11 +226,20 @@ function runSurfaceCli(argv) {
     if (split === -1) throw new UsageError('put -- before the agent-brief verb, such as: hws surface cli -- status');
     const path = ['surface', 'cli'];
     const { flags } = parseRouteArgs(findRoute(path), [...path, ...own]);
+    assertOwnStateRoot();
     process.exitCode = surfaceCli(flags, argv.slice(split + 1));
   } catch (error) {
     console.error(error.message);
     process.exitCode = error instanceof UsageError ? 2 : 1;
   }
+}
+
+// Another Herdr core has its own terminals, so the default state root is not its to write.
+// A hook or command that reached it would file that core's sessions among the person's own.
+function assertOwnStateRoot() {
+  const session = process.env.HC_SESSION;
+  if (!session || session === 'default' || process.env.HWS_HOME) return;
+  throw new HwsError(`HC_SESSION is ${session}, a separate Herdr core, and HWS_HOME is not set. Set HWS_HOME to a state folder for that core, so its work stays out of the default one`);
 }
 
 export async function main(argv) {
@@ -247,6 +259,7 @@ export async function main(argv) {
   try {
     const route = findRoute(args);
     const { flags, positionals } = parseRouteArgs(route, args);
+    assertOwnStateRoot();
     if (route.prunes) prune();
     const result = await route.run(flags, positionals);
     printResult(result, json);

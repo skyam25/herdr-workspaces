@@ -7,7 +7,7 @@ description: This skill should be used when the user asks to draw on or read a s
 
 A sketch is a Herdr surface tied to this terminal. It opens in its own window. You draw on it and read it with `hws surface cli`, the user sees your changes live, and they can draw back. When they press Done, the sketch and their notes arrive as your next prompt.
 
-Run `~/.local/bin/hws` if `hws` is not on PATH.
+Call `hws` by name. Use `~/.local/bin/hws` only when session start says `hws` is not on PATH, or the shell reports command not found.
 
 ## Open a sketch
 

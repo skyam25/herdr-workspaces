@@ -100,7 +100,7 @@ function freshnessRow({ t, host, workspace, target }) {
     .when(Boolean(level), (el) => el.child(freshnessDot(t, level)))
     .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(sentence))
     .child(filledButton(t, "tidy", live ? "Tidy again" : "Tidy", (_e, cx) => host.startTidy(workspace, cx), !host.busy))
-    .child(smallButton(t, "open-current", "Open note", (_e, cx) => host.openCurrent(target, cx), Boolean(context?.currentPath && (target || context.current)) && !host.busy));
+    .child(smallButton(t, "open-current", "Open note", (_e, cx) => host.openCurrent(target, cx), Boolean(context?.currentPath && context.current) && !host.busy));
 }
 
 // Open cards by column, loaded beside the context. A workspace with no Board offers one.
@@ -428,16 +428,20 @@ function artifactRows(t, host, workspace, now, items, suffix = "", rounds = {}) 
   return [...rows, fold, ...(host.showSuperseded ? rowsOf(superseded) : [])];
 }
 
+const notesPlaceOf = (host, workspace) => isCurrentFor(host, workspace)?.status?.places?.notes ?? null;
+
 // Notes have their own folder, so they get their own list when there are any.
 export function notesSection({ t, host, workspace, now }) {
-  const notes = (workspace.artifacts ?? []).filter(isNote);
+  const place = notesPlaceOf(host, workspace);
+  const notes = (workspace.artifacts ?? []).filter((a) => isNote(a, place));
   if (notes.length === 0) return null;
-  return v_flex().flex_none().gap(2).child(sectionTitle(t, "Notes")).children(artifactRows(t, host, workspace, now, notes, "-notes"));
+  return v_flex().flex_none().gap(2).child(sectionTitle(t, "Notes")).children(artifactRows(t, host, workspace, now, notes, "-notes", feedbackRounds(workspace.artifacts).under));
 }
 
 export function artifactsSection({ t, host, workspace, now }) {
   const { under, loose } = feedbackRounds(workspace.artifacts);
-  const rows = artifactRows(t, host, workspace, now, (workspace.artifacts ?? []).filter((a) => !isNote(a) && !a.role), "", under);
+  const place = notesPlaceOf(host, workspace);
+  const rows = artifactRows(t, host, workspace, now, (workspace.artifacts ?? []).filter((a) => !isNote(a, place) && !a.role), "", under);
   return v_flex()
     .flex_none()
     .gap(2)
@@ -586,6 +590,8 @@ function placeRow(t, host, workspace, row) {
     .when(isDirty, (el) => el.child(smallButton(t, `place-save-${row.role}`, host.busy === key ? "Saving…" : typed ? "Save" : "Clear", (_e, cx) => host.savePlace(workspace.id, row.role, cx), !host.busy)));
 }
 
+const PLACES_HELP = "The folder each kind of file is written to. A blank row keeps the default, and hovering a label shows the folder in use.";
+
 // Setup that rarely changes, so it starts folded.
 function placesToggle(t, host) {
   return h_flex()
@@ -615,6 +621,7 @@ export function placesSection({ t, host, workspace, target }) {
     .child(placesToggle(t, host))
     .when(host.showPlaces, (el) =>
       el
+        .child(div().px(8).pb(4).text_size(11).text_color(t.dim).whitespace_normal().child(PLACES_HELP))
         .children(placeRows(workspace, isCurrentFor(host, workspace)?.status).map((row) => placeRow(t, host, workspace, row)))
         .child(
           h_flex()

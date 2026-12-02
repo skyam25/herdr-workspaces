@@ -101,3 +101,66 @@ test('output add refuses what Agent Brief refuses', (t) => {
   assert.match(outside.stdout, /outside the session folder/);
   assert.equal(add(box, folder, ['--title', 'X', '--path', 'a.md'], { CLAUDE_CODE_SESSION_ID: '../x' }).code, 1);
 });
+
+// A kept workspace with its first terminal's session registered in its folder.
+function keptWorkspace(box) {
+  const manifest = box.app();
+  const terminal = manifest.terminals[0].terminal;
+  box.json(['register', '--terminal', terminal, '--session', 's1', '--folder', manifest.folder]);
+  return { manifest, terminal, env: { HC_TERMINAL_ID: terminal } };
+}
+
+const tracked = (box, manifest) => box.manifest(manifest.id).artifacts.map(({ type, title, path, status }) => ({ type, title, path, status }));
+
+test('a kept workspace tracks a declared file once it exists, as a draft until it is ready', (t) => {
+  const box = sandbox(t);
+  const { manifest, env } = keptWorkspace(box);
+  const file = join(manifest.folder, 'brief.md');
+
+  const early = add(box, manifest.folder, ['--title', 'Brief', '--path', 'brief.md'], env);
+  assert.equal(early.data.artifact, null);
+  assert.deepEqual(tracked(box, manifest), []);
+
+  writeFileSync(file, '# Brief');
+  const drafting = add(box, manifest.folder, ['--title', 'Brief', '--path', 'brief.md'], env);
+  assert.deepEqual(tracked(box, manifest), [{ type: 'file', title: 'Brief', path: file, status: 'draft' }]);
+
+  const ready = add(box, manifest.folder, ['--title', 'Brief', '--path', 'brief.md', '--status', 'ready'], env);
+  assert.equal(ready.data.artifact, drafting.data.artifact);
+  assert.deepEqual(tracked(box, manifest), [{ type: 'file', title: 'Brief', path: file, status: 'current' }]);
+
+  add(box, manifest.folder, ['--title', 'Brief', '--path', 'brief.md'], env);
+  assert.deepEqual(tracked(box, manifest).map((item) => item.status), ['current']);
+  assert.deepEqual(box.json(['artifact', 'scan', '--workspace', manifest.id]).candidates, []);
+});
+
+test('a kept workspace tracks a declared web document as a link', (t) => {
+  const box = sandbox(t);
+  const { manifest, env } = keptWorkspace(box);
+  const url = 'https://claude.ai/artifact/abc';
+
+  const result = spawnSync(HWS, ['output', 'add', '--title', 'Plan', '--url', url, '--status', 'ready'], { cwd: manifest.folder, encoding: 'utf8', env: { ...box.environment, CLAUDE_CODE_SESSION_ID: '', ...env } });
+  assert.match(result.stdout, /\ndemo tracks it as artifact a\w+\.\n$/);
+  assert.deepEqual(tracked(box, manifest), [{ type: 'link', title: 'Plan', path: url, status: 'current' }]);
+
+  add(box, manifest.folder, ['--title', 'Plan', '--url', url, '--status', 'ready'], env);
+  assert.equal(tracked(box, manifest).length, 1);
+});
+
+test('a declared draft, side file or note is never tracked, and neither is anything outside a kept workspace', (t) => {
+  const box = sandbox(t);
+  const { manifest, env } = keptWorkspace(box);
+  const scratch = box.json(['place', 'scratch', '--workspace', manifest.id]).path;
+  writeFileSync(join(scratch, 'message.md'), 'hi');
+  writeFileSync(join(manifest.folder, 'plan.outline.md'), 'outline');
+
+  for (const path of [join(scratch, 'message.md'), 'plan.outline.md']) {
+    assert.equal(add(box, manifest.folder, ['--title', 'X', '--path', path, '--status', 'ready'], env).data.artifact, null, path);
+  }
+  assert.deepEqual(tracked(box, manifest), []);
+
+  const folder = box.folder('plain');
+  writeFileSync(join(folder, 'a.md'), 'a');
+  box.json(['register', '--terminal', 't77', '--session', 's2', '--folder', folder]);
+  assert.equal(add(box, folder, ['--title', 'A', '--path', 'a.md', '--status', 'ready'], { HC_TERMINAL_ID: 't77' }).data.artifact, null);
+});

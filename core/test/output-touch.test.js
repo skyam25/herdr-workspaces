@@ -117,3 +117,54 @@ test('output touch stays out of hws help', (t) => {
   assert.doesNotMatch(run(['output', '--help']), /touch/);
   assert.match(run(['output', 'touch', '--help']), /hws output touch --path X --origin X/);
 });
+
+// A kept workspace with its first terminal's session registered in its folder.
+function keptWorkspace(box) {
+  const manifest = box.app();
+  const terminal = manifest.terminals[0].terminal;
+  box.json(['register', '--terminal', terminal, '--session', 's1', '--folder', manifest.folder]);
+  return { manifest, env: { HC_TERMINAL_ID: terminal, CLAUDE_CODE_SESSION_ID: 's1' } };
+}
+
+const tracked = (box, manifest) => box.manifest(manifest.id).artifacts.map(({ type, title, path, status }) => ({ type, title, path, status }));
+
+test('a kept workspace tracks a document written straight into its notes or artifacts place', (t) => {
+  const box = sandbox(t);
+  const { manifest, env } = keptWorkspace(box);
+  const notes = box.json(['place', 'notes', '--workspace', manifest.id]).path;
+  const artifacts = box.json(['place', 'artifacts', '--workspace', manifest.id]).path;
+  const note = join(notes, 'briefing.md');
+  const brief = join(artifacts, 'brief.md');
+
+  writeFileSync(note, '# Briefing');
+  assert.deepEqual(touch(box, manifest.folder, ['--path', note, '--origin', 'created'], env), { code: 0, stdout: '', stderr: '' });
+  assert.deepEqual(tracked(box, manifest), [{ type: 'file', title: 'briefing.md', path: note, status: 'current' }]);
+
+  // A second write adds nothing.
+  touch(box, manifest.folder, ['--path', note], env);
+  assert.equal(tracked(box, manifest).length, 1);
+
+  // A file declared as drafting starts as a draft, and ready makes it current.
+  const declare = (status) => spawnSync(HWS, ['output', 'add', '--title', 'Brief', '--path', brief, '--status', status], { cwd: manifest.folder, encoding: 'utf8', env: { ...box.environment, ...env } });
+  declare('drafting');
+  writeFileSync(brief, '# Brief');
+  touch(box, manifest.folder, ['--path', brief, '--origin', 'created'], env);
+  assert.deepEqual(tracked(box, manifest)[1], { type: 'file', title: 'brief.md', path: brief, status: 'draft' });
+  declare('ready');
+  assert.equal(tracked(box, manifest)[1].status, 'current');
+  assert.deepEqual(box.json(['artifact', 'scan', '--workspace', manifest.id]).candidates, []);
+});
+
+test('a write outside those places, in a bundle folder, or to a side file is never tracked', (t) => {
+  const box = sandbox(t);
+  const { manifest, env } = keptWorkspace(box);
+  const notes = box.json(['place', 'notes', '--workspace', manifest.id]).path;
+  const scratch = box.json(['place', 'scratch', '--workspace', manifest.id]).path;
+  mkdirSync(join(notes, 'bundle'));
+
+  for (const file of [join(manifest.folder, 'README.md'), join(scratch, 'message.md'), join(notes, 'bundle', 'note.md'), join(notes, 'plan.outline.md')]) {
+    writeFileSync(file, 'text');
+    assert.equal(touch(box, manifest.folder, ['--path', file], env).code, 0, file);
+  }
+  assert.deepEqual(tracked(box, manifest), []);
+});
