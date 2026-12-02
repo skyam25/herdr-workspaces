@@ -48,9 +48,13 @@ export function newId(prefix) {
 
 const isUrl = (file) => /^[a-z][a-z0-9+.-]*:\/\//i.test(file);
 
+// A note or page opens a file that is already written. A window on a missing file shows only an error.
 function resolveFile(file) {
   if (!file) return '';
-  return isUrl(file) ? file : resolve(file);
+  if (isUrl(file)) return file;
+  const path = resolve(file);
+  if (!existsSync(path)) throw new HwsError(`no file at ${path}. Write it first, then open it`);
+  return path;
 }
 
 // A glued surface splits beside its terminal. A flipped agent has no pane and is

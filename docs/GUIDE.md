@@ -35,7 +35,7 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 
 | Source | When | Says |
 |---|---|---|
-| Session-start hook | Every Claude session in a Herdr terminal | The workspace, where files land, how fresh the note is, its own terminal address and how to reach another, the task list when the workspace has Tasks, and how to review, write notes, declare outputs and ask questions |
+| Session-start hook | Every Claude session in a Herdr terminal | The workspace, where files land, how fresh the note is, its own terminal address and how to reach another, the task list when the workspace has Tasks, and how to review, write notes, declare outputs and ask questions. In a kept workspace it also says that a requested document is a file in the artifacts place, where a decision is logged and how to recall an earlier session |
 | `herdr-workspace` skill | The person mentions a workspace, tasks, a surface or review | Full command reference |
 | Feature skills | On matching requests | `sketch-board`, `wireframe`, `outline-first`, `behavior-review`, `feedback-items`, `tidy`, `orchestrate` |
 | Delivered prompts | Each Done | What the person did and the `hws` command to run next |
@@ -47,10 +47,14 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 | Need | Command |
 |---|---|
 | Show a page or document for comments | `hws review FILE` |
-| Let the person read or edit Markdown | `hws surface open --type note --file F --terminal $HC_TERMINAL_ID` |
+| Let the person read or edit Markdown | `hws surface open --type note --file F --terminal $HC_TERMINAL_ID`. The file must exist |
 | Paste-ready text, such as a message or email | Write a Markdown file, then open it as a note |
 | Ask a round of questions | `hws ask --file Q.json` |
-| Declare a deliverable | `hws output add --title T --path P --status drafting\|ready` |
+| Write a requested document | A Markdown or HTML file in the workspace's artifacts place, even when a document connector is available |
+| Write a note or finding to keep | A Markdown file in the workspace's notes place. The workspace tracks it as it is written, and the panel lists it under Notes |
+| Declare a deliverable | `hws output add --title T --path P --status drafting\|ready`. A kept workspace also tracks it as an artifact |
+| Log a decision the person confirms | `hws decision add --title X --why Y` |
+| Recall an earlier session | `hws session search WORDS`, then `hws session read SESSION --turns N` |
 | Draw on or read a sketch | `hws surface cli --type board -- draw\|read\|png\|snap ...` |
 | Outline before writing | `hws outline new`, `hws review X.outline.md`, `hws surface cli --type page -- outline ...` |
 | Feedback items and behavior rules | `hws surface cli --type page -- feedback\|behavior ...` |
@@ -104,6 +108,11 @@ hws migrate agent-brief --apply    # uninstall and move the rest to the Trash
 - Search `CLAUDE.md`, `AGENTS.md` and `.claude/` in each project for `agent-brief`, `Agent Brief`, `declare_output`, `ask_questions` and `show_image`. The helper's report lists them.
 - Replace each with the command from the table above, or delete it. The session-start hook already teaches the Herdr commands, so a project rarely needs to repeat them.
 - Keep project rules about the project. Leave review, notes, outputs and questions to the hook and skills, so one update reaches every project.
+
+## Testing against another Herdr core
+
+- `hws` refuses to run when `HC_SESSION` names a core other than `default` and `HWS_HOME` is not set.
+- A second Herdr instance starts its terminals with a clean environment, so export `HWS_HOME` in each terminal before an agent starts there.
 
 ## Known gaps
 

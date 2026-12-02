@@ -7,7 +7,7 @@ description: This skill should be used when the user asks to outline first, or t
 
 The user and Claude shape an outline in Herdr's outline view. Generate writes the target, a document or page, from the outline. Comments on the target come back into the same outline as a proposed direction, and the user accepts it before the target changes.
 
-Run `~/.local/bin/hws` if `hws` is not on PATH.
+Call `hws` by name. Use `~/.local/bin/hws` only when session start says `hws` is not on PATH, or the shell reports command not found.
 
 ## Commands
 

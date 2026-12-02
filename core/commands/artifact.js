@@ -239,6 +239,37 @@ function trackReviewed(manifest, file, title) {
   return artifact;
 }
 
+// A deliverable an agent declared is tracked where it sits, as a draft until its output is ready.
+// A record that already tracks the file or link stays as it is, except that a draft becomes current.
+export function trackDeclared(manifest, { file, url, title, ready }) {
+  const existing = url ? manifest.artifacts.find((item) => item.path === url) : artifactOfFile(manifest, file);
+  if (existing) {
+    if (existing.status !== 'draft' || !ready) return existing;
+    updateManifest(manifest.id, (draft) => {
+      draft.artifacts.find((item) => item.id === existing.id).status = 'current';
+    });
+    return { ...existing, status: 'current' };
+  }
+  const fields = url ? { type: 'link', path: url, prompt: url, url, title } : inPlaceFields(file, title);
+  const artifact = { ...record(fields), status: ready ? 'current' : 'draft' };
+  updateManifest(manifest.id, (draft) => {
+    draft.artifacts.push(artifact);
+  });
+  return artifact;
+}
+
+// A document an agent wrote into the workspace's own notes or artifacts place is tracked where it sits.
+// A record that already tracks the file stays as it is.
+export function trackWritten(manifest, file, { draft = false } = {}) {
+  const existing = artifactOfFile(manifest, file);
+  if (existing) return existing;
+  const artifact = { ...record(inPlaceFields(file)), status: draft ? 'draft' : 'current' };
+  updateManifest(manifest.id, (next) => {
+    next.artifacts.push(artifact);
+  });
+  return artifact;
+}
+
 function reviewText(file, terminal, surface) {
   const name = basename(file);
   const where = surface.pane ? `beside ${terminal}` : 'in its own window';

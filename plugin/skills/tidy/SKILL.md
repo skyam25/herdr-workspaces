@@ -9,7 +9,7 @@ A workspace keeps three layers. The current note says what is true now. The deci
 
 A pass runs in one of two places. The Tidy button opens a terminal beside the workspace and names the packet in its first prompt. An agent the person is already talking to runs the pass in that same session. Either way, ask here when something is unclear.
 
-Run `~/.local/bin/hws` if `hws` is not on PATH.
+Call `hws` by name. Use `~/.local/bin/hws` only when session start says `hws` is not on PATH, or the shell reports command not found.
 
 ## Steps
 
@@ -52,9 +52,15 @@ The first prompt names the packet when the Tidy button started the pass. Otherwi
 
 ## Adopt existing work
 
-A workspace only tracks what was recorded after it was created, so work that came first shows up under `candidates`. A candidate is a suggestion from a folder scan, so never register one without the person's yes.
+A workspace tracks what `hws` recorded, so other work shows up under `candidates`. Each one has an `origin`.
 
-When `candidates` is not empty, ask with the AskUserQuestion tool which ones belong to this workspace, naming each by title and path. Register each yes, then run `hws tidy start --here` again so the packet lists them.
+| `origin` | Means | Do |
+|---|---|---|
+| `output` | A session of this workspace declared it with `hws output add` | Register it. It is this workspace's own work |
+| `place` | A document sits loose in the workspace's artifacts or notes place | Register it. It is this workspace's own work |
+| `folder` or `linked`, or a link with none | A folder scan found it, or a document names it | Ask first, and never register one without the person's yes |
+
+For the ones that need a yes, ask with the AskUserQuestion tool which belong to this workspace, naming each by title and path. After you register anything, run `hws tidy start --here` again so the packet lists it.
 
 | Candidate | Register with |
 |---|---|
@@ -67,7 +73,7 @@ If you cannot ask, register nothing and read the candidates whose titles bear on
 
 | Source | Read |
 |---|---|
-| `since.sessions` | The JSONL at `transcript`. Read the user and assistant text, and skip tool calls and results. For a long file, start from the end, where decisions land, then read back far enough to learn what they replaced |
+| `since.sessions` | Run `hws session read ID`, which prints the conversation by turn and the files each turn wrote. Never parse the JSONL at `transcript` yourself. Add `--tools` to see every tool call, such as the link of a web document a turn made. For a long session, read the last turns first with `--turns A-B`, where decisions land, then read back far enough to learn what they replaced |
 | `since.artifacts` | The file at `path`. A bundle folder holds `prompt.md`, and `comments.md` when someone commented. An item with `type` `note` is a written note, so weigh it like one of the person's own documents |
 | `since.commits` | `subject` first. Run `git -C <folder> show --stat <sha>` when the subject is not enough |
 | `since.cards` | `notes`, `note`, `report` and `replies` are inline. A Done card's `report` says what happened |
@@ -78,7 +84,7 @@ Each artifact needs the reader that fits it.
 
 | Artifact | Read it with |
 |---|---|
-| `type` `link`, a claude.ai artifact | The Artifact tool with `action` `read`. List its published files with `scope` `files` and read any bundled page by `path` |
+| `type` `link`, a claude.ai artifact | The Artifact tool with `action` `read`. List its published files with `scope` `files` and read any bundled page by `path`. A Claude Doc reads through the Claude Docs connector's `read` tool instead, so use that when the Artifact tool is missing or says the link is a Doc |
 | Another `type` `link` | The connector or web tool that reaches it |
 | `.pptx`, `.docx`, `.xlsx` or `.pdf` | The matching document skill, or a text extraction when no skill is listed |
 | A file with a `<file>.feedback.md` beside it | Read that log too, because it holds the review decisions |
@@ -116,7 +122,7 @@ When a decision replaces another, also rewrite every note line that depended on 
 
 ## Ask what is unclear
 
-Before you write the proposal, ask the person with the AskUserQuestion tool when an answer would change the note or the log. Ask about these and nothing else.
+Before you write the proposal, ask the person with the AskUserQuestion tool when an answer would change the note or the log. A pass asks in the session it runs in, so use `hws ask` only when that tool is missing. Ask about these and nothing else.
 
 - Two sources give different answers and the evidence does not settle which holds.
 - You cannot tell whether something is decided or still being explored.

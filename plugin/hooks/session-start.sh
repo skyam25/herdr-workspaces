@@ -4,6 +4,9 @@
 
 [ -n "${HC_TERMINAL_ID:-}" ] || exit 0
 
+# The session's own PATH decides whether an agent can call hws by name.
+command -v hws >/dev/null 2>&1 && export HWS_ON_PATH=1
+
 # ~/.local/bin comes first, so hws resolves there before the rest of PATH.
 export PATH="$HOME/.local/bin:$PATH"
 

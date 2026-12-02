@@ -2,74 +2,17 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
 import { registeredSession } from '../agent-session.js';
-import { pathWithin } from '../artifacts.js';
+import { isInside, pathWithin, realOf } from '../artifacts.js';
 import { HwsError, UsageError } from '../errors.js';
 import { terminalInfo } from '../herdr.js';
 import { withLock } from '../lock.js';
-import { writeJsonAtomic } from '../manifest.js';
-import { requireFlag, splitList } from '../resolve.js';
+import { ORIGINS, STATUSES, outputsFileOf, readOutputs, safeId } from '../output-files.js';
+import { manifestOfSpace, writeJsonAtomic } from '../manifest.js';
+import { allPlaces, isKept } from '../places.js';
+import { requireFlag, spaceOfTerminal, splitList } from '../resolve.js';
+import { SIDE_FILE, isPlaceDocument } from '../scan.js';
+import { trackDeclared, trackWritten } from './artifact.js';
 
-// `<session folder>/.feedback/outputs/<session id>.json` lists a session's outputs. `hws output add`,
-// `hws output touch` from the plugin's write hook, and the Agent Brief plugin write it. The reader
-// follows surface/app/src/shared/output-file.ts, but keeps any `kind`, so a kind added there still
-// shows here.
-
-const TIERS = new Set(['declared', 'detected']);
-const STATUSES = new Set(['drafting', 'ready']);
-const ORIGINS = new Set(['created', 'edited']);
-const TIMES = ['declaredAt', 'firstWriteAt', 'lastWriteAt', 'writes'];
-
-const text = (value) => (typeof value === 'string' && value.trim() !== '' ? value : undefined);
-const finite = (value) => typeof value === 'number' && Number.isFinite(value);
-
-// Keeps the known, well-formed fields of one record, or drops it when `ref`, `kind` or `tier` is unusable.
-function cleanOutput(raw) {
-  if (typeof raw !== 'object' || raw === null) return null;
-  const ref = text(raw.ref);
-  const kind = text(raw.kind);
-  if (!ref || !kind || !TIERS.has(raw.tier)) return null;
-  const record = { ref, kind, tier: raw.tier };
-  if (text(raw.url)) record.url = raw.url;
-  if (text(raw.title)) record.title = raw.title.trim();
-  if (STATUSES.has(raw.status)) record.status = raw.status;
-  if (ORIGINS.has(raw.origin)) record.origin = raw.origin;
-  for (const key of TIMES) if (finite(raw[key])) record[key] = raw[key];
-  return record;
-}
-
-// Returns the file's outputs, one per ref, or an empty list for anything but a version 1 file.
-export function parseOutputsFile(content) {
-  let raw;
-  try {
-    raw = JSON.parse(content);
-  } catch {
-    return [];
-  }
-  if (raw?.version !== 1 || !Array.isArray(raw.outputs)) return [];
-  const seen = new Set();
-  const outputs = [];
-  for (const item of raw.outputs) {
-    const record = cleanOutput(item);
-    if (record && !seen.has(record.ref)) {
-      seen.add(record.ref);
-      outputs.push(record);
-    }
-  }
-  return outputs;
-}
-
-function readOutputs(file) {
-  try {
-    return parseOutputsFile(readFileSync(file, 'utf8'));
-  } catch {
-    return [];
-  }
-}
-
-// A session id names a file, so one that could leave the outputs folder binds nothing.
-const safeId = (id) => /^[\w.-]+$/.test(id) && id !== '.' && id !== '..';
-
-const outputsFileOf = (folder, id) => join(folder, '.feedback', 'outputs', `${id}.json`);
 
 // Binds a terminal to the session its hook registered. A record without a folder uses the program's folder.
 function agentOutputs(terminal) {
@@ -202,11 +145,45 @@ function recordOutput(folder, id, ref, upsert) {
   return { file, output };
 }
 
+// The calling terminal's kept workspace, found as `hws review` finds it, or null.
+function callerWorkspace() {
+  const terminal = process.env.HC_TERMINAL_ID;
+  if (!terminal) return null;
+  const space = spaceOfTerminal(terminal);
+  const manifest = space ? manifestOfSpace(space) : null;
+  return manifest && isKept(manifest) ? manifest : null;
+}
+
+// Drafts, records and the note are the workspace's bookkeeping, and a side file works beside its output.
+function isWork(manifest, file) {
+  const { scratch, history, decisions, current } = allPlaces(manifest);
+  if (SIDE_FILE.test(file) || (current && realOf(current) === file)) return false;
+  return ![scratch, history, decisions].some((place) => place && isInside(place, file));
+}
+
+// A kept workspace tracks what its agent declares, so the panel and the tidy pass see the deliverable.
+// A file is tracked once it exists. Tracking never fails the declaration.
+function trackOutput(folder, output) {
+  try {
+    const manifest = callerWorkspace();
+    if (!manifest) return null;
+    const ready = output.status === 'ready';
+    if (output.url) return { manifest, artifact: trackDeclared(manifest, { url: output.url, title: output.title, ready }) };
+    const file = realOf(join(folder, output.ref));
+    if (!existsSync(file) || !isWork(manifest, file)) return null;
+    return { manifest, artifact: trackDeclared(manifest, { file, title: output.title, ready }) };
+  } catch {
+    return null;
+  }
+}
+
 export function outputAdd(flags) {
   const { id, folder } = declaringSession();
   const request = declaration(flags, folder);
   const { file, output } = recordOutput(folder, id, request.ref, (list) => upsertDeclared(list, request, Date.now()));
-  return { data: { session: id, folder, file, output }, text: declaredText(output, folder) };
+  const tracked = trackOutput(folder, output);
+  const lines = [declaredText(output, folder), ...(tracked ? [`${tracked.manifest.name} tracks it as artifact ${tracked.artifact.id}.`] : [])];
+  return { data: { session: id, folder, file, output, artifact: tracked?.artifact.id ?? null }, text: lines.join('\n') };
 }
 
 // The document's path relative to the session folder, or null for anything Outputs does not list.
@@ -218,6 +195,20 @@ function documentRef(folder, raw) {
   return ref.split('/').slice(0, -1).some((dir) => SKIP_DIRS.has(dir)) ? null : ref;
 }
 
+// A kept workspace tracks a document its agent writes straight into the notes or artifacts place,
+// so the panel lists it before anyone declares it. It is a draft while its output is declared as drafting.
+// Tracking never fails the write record.
+function trackPlaceWrite(folder, output) {
+  try {
+    const manifest = callerWorkspace();
+    const file = realOf(join(folder, output.ref));
+    if (!manifest || !existsSync(file) || !isPlaceDocument(manifest, file)) return null;
+    return trackWritten(manifest, file, { draft: output.tier === 'declared' && output.status === 'drafting' }).id;
+  } catch {
+    return null;
+  }
+}
+
 // The plugin's PostToolUse hook calls this after each write. It prints nothing, and a path that is not a document records nothing.
 export function outputTouch(flags) {
   const raw = requireFlag(flags, 'path');
@@ -227,5 +218,5 @@ export function outputTouch(flags) {
   const ref = documentRef(folder, raw);
   if (ref === null) return { data: { session: id, folder, file: null, output: null }, text: '' };
   const { file, output } = recordOutput(folder, id, ref, (list) => upsertWrite(list, { ref, origin, at: Date.now() }));
-  return { data: { session: id, folder, file, output }, text: '' };
+  return { data: { session: id, folder, file, output, artifact: trackPlaceWrite(folder, output) }, text: '' };
 }

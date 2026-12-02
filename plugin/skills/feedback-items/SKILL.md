@@ -7,7 +7,7 @@ description: This skill should be used when the user hands over feedback, interv
 
 Each output can carry a feedback file beside it, so `prototype/checkout.html` gets `prototype/checkout.html.feedback.md`. Every point from every round becomes an item there. The user decides on each item in the Feedback tab of the output's review page, and the items outlast sessions.
 
-Run `~/.local/bin/hws` if `hws` is not on PATH.
+Call `hws` by name. Use `~/.local/bin/hws` only when session start says `hws` is not on PATH, or the shell reports command not found.
 
 Write the file only through `hws surface cli --type page -- feedback`. The surface checks versions, adds dates and keeps the file add-only. These commands run against this terminal's open surface, so open the output with `hws review <output>` first when none is open. If a command fails, say the items were not recorded, and never claim they were. Run each command on its own, with no shell loops, variables or `&&` chains, so the user can allow it once.
 

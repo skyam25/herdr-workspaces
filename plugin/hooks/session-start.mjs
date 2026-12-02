@@ -10,7 +10,6 @@ const TASK_LIST = [
   "This Herdr workspace has a shared task list that the person sees in Tasks.",
   'Read it with `hws todo list --json`, and add follow-up work the person should see with `hws todo add --title="..."`.',
   "A card you add lands unassigned until the person presses Allow. A card marked mine is the person's, so you only read it. You do not take or move cards unless asked.",
-  "Run `~/.local/bin/hws` if `hws` is not on PATH.",
 ].join(" ");
 
 const REVIEW = [
@@ -35,18 +34,52 @@ const PASTE = [
   "When they ask for changes, edit the same file, because the open note reloads it.",
 ].join(" ");
 
+const DECLARE = [
+  "Run `hws output add --title T --path P --status drafting` as you start it, and run it again with `--status ready` when it is done.",
+  "Use `--url U` in place of `--path` for a web document.",
+];
+
+const DECLARE_ONLY = [
+  "Outputs already lists every document you write as touched, so declare only the deliverable the person asked for.",
+  "Never declare code, config or tests.",
+];
+
 const OUTPUTS = [
   "When the person asks for a doc, brief, report, spec, page or deck, run `hws output add --title T --path P --status drafting` as you start it, and run it again with `--status ready` when it is done.",
   "Use `--url U` in place of `--path` for a web document. The work then shows under Outputs in Herdr's right panel.",
-  "Outputs already lists every document you write as touched, so declare only the deliverable the person asked for.",
-  "Never declare code, config or tests.",
+  ...DECLARE_ONLY,
 ].join(" ");
+
+// A document connector's own instructions pull a requested document off the disk, so the workspace says where it lives.
+const workspaceOutputs = (artifacts) =>
+  [
+    `When the person asks for a doc, brief, report, spec, page or deck, write it as a Markdown or HTML file in this workspace's artifacts place, ${artifacts}.`,
+    "This workspace keeps its work on disk, so do this even when a document connector such as Claude Docs or Google Docs is available.",
+    "Make a web document only when the person names one, such as a Claude Doc.",
+    ...DECLARE,
+    "That lists it under Outputs in Herdr's right panel and tracks it in this workspace.",
+    ...DECLARE_ONLY,
+  ].join(" ");
 
 const ASK = [
   "When a request leaves real choices open and the answers would change what you build, run `hws ask` with 1 to 8 questions as JSON on stdin or with `--file`, then end the turn.",
   "Each question is `{id, text, kind, options}`, where kind is `options` for 2 to 4 short choices, `select` for up to 6 or `text` for an open answer.",
   "The answers arrive as your next prompt.",
-  "Run `~/.local/bin/hws` if `hws` is not on PATH.",
+].join(" ");
+
+// The session's own PATH decides this, read before the hook adds ~/.local/bin to its own.
+const HWS_PATH = "`hws` is not on this session's PATH, so run it as `~/.local/bin/hws`.";
+
+const DECISIONS = [
+  "When the person lands a decision, such as \"we're going with X\", offer to log it, and on their yes run `hws decision add --title X --why Y`.",
+  "Never log an option they are still weighing.",
+  "The decision log is this workspace's record and every later session reads it, so do not save the decision to your own memory files instead.",
+].join(" ");
+
+const RECALL = [
+  "To recall what an earlier session in this workspace said, run `hws session search WORDS`, then `hws session read SESSION --turns N` for the turns it lists.",
+  "`hws agents` lists the sessions. Never parse a transcript file yourself.",
+  "A question about what was said earlier needs no tidy pass.",
 ].join(" ");
 
 const NOTE_RULE = [
@@ -170,7 +203,30 @@ async function main() {
 
   const kept = Boolean(status?.places?.current);
   const tasks = Boolean(line) && !hasNoTasks(line);
-  const context = [workspace.filter(Boolean).join(" "), inHerdrApp() && terminalContext(terminal), kept && NOTE_RULE, kept && artifactsContext(scan), tasks && inHerdrApp() && TASK_LIST, line && inHerdrApp() && REVIEW, inHerdrApp() && NOTE_EDITOR, inHerdrApp() && PASTE, inHerdrApp() && OUTPUTS, inHerdrApp() && ASK, matchContext(match)].filter(Boolean).join("\n\n");
+  const herdr = inHerdrApp();
+
+  // Another tool's place is not the agent's to write, so its rule is left out.
+  const own = (role) => kept && typeof status.places[role] === "string" && status.places[role] !== "" && !status.writers?.[role];
+  const outputs = own("artifacts") ? workspaceOutputs(show(status.places.artifacts, folder, "/")) : OUTPUTS;
+
+  const context = [
+    workspace.filter(Boolean).join(" "),
+    herdr && terminalContext(terminal),
+    kept && NOTE_RULE,
+    kept && RECALL,
+    own("decisions") && DECISIONS,
+    kept && artifactsContext(scan),
+    tasks && herdr && TASK_LIST,
+    line && herdr && REVIEW,
+    herdr && NOTE_EDITOR,
+    herdr && PASTE,
+    herdr && outputs,
+    herdr && ASK,
+    herdr && process.env.HWS_ON_PATH !== "1" && HWS_PATH,
+    matchContext(match),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   if (!context) return;
 
   await print(

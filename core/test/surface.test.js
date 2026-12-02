@@ -67,7 +67,16 @@ test('surface open passes a note file and defaults the title to its name', (t) =
   const box = sandbox(t);
   const manifest = box.app();
   const file = join(manifest.folder, 'notes.md');
-  const surface = box.json(['surface', 'open', '--type', 'note', '--in-pane', '--file', file, '--terminal', manifest.terminals[0].terminal]);
+  const terminal = manifest.terminals[0].terminal;
+
+  // A note window on a missing file would show only an error, so hws opens nothing.
+  const missing = box.hws(['surface', 'open', '--type', 'note', '--in-pane', '--file', file, '--terminal', terminal]);
+  assert.equal(missing.code, 1);
+  assert.match(missing.stdout + missing.stderr, /no file at .*notes\.md\. Write it first, then open it/);
+  assert.deepEqual(box.manifest(manifest.id).surfaces, []);
+
+  writeFileSync(file, '# Notes');
+  const surface = box.json(['surface', 'open', '--type', 'note', '--in-pane', '--file', file, '--terminal', terminal]);
   const environment = hostEnvOf(box.actions()[0]);
   assert.equal(environment.HWS_SURFACE_FILE, file);
   assert.equal(surface.title, 'notes.md');
@@ -78,6 +87,8 @@ test('surface open gives a file inside the workspace folder that folder as its s
   const manifest = box.app();
   const folder = realpathSync(manifest.folder);
   const file = join(manifest.folder, 'docs', 'plan.md');
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, '# Plan');
   const surface = box.json(['surface', 'open', '--type', 'note', '--in-pane', '--file', file, '--terminal', manifest.terminals[0].terminal]);
   assert.equal(hostEnvOf(box.actions()[0]).HWS_SESSION_FOLDER, folder);
   assert.equal(surface.sessionFolder, folder);
@@ -88,6 +99,8 @@ test('surface open gives a file under a dot folder its own folder as its session
   const box = sandbox(t);
   const manifest = box.app();
   const file = join(manifest.folder, '.notes', 'plan.md');
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, '# Plan');
   box.json(['surface', 'open', '--type', 'note', '--in-pane', '--file', file, '--terminal', manifest.terminals[0].terminal]);
   assert.equal(hostEnvOf(box.actions()[0]).HWS_SESSION_FOLDER, dirname(file));
 });

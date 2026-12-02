@@ -1053,7 +1053,7 @@ test("the header reads unknown with no line, and Tidy again pokes a live pass", 
   assert.match(m.text(), /Asked the tidy pass to read the packet again/);
 });
 
-test("with no agent Open note reads in the panel, and it needs a note or a path", async () => {
+test("with no agent Open note reads in the panel, and it needs a written note", async () => {
   const noAgent = { agents: [{ ...AGENT, focused: false }], focused: { space: "spc1", tab: "tb1", pane: "p2", terminal: null } };
   const H = kept(noAgent);
   const m = await mount("hws-panel", {});
@@ -1065,6 +1065,11 @@ test("with no agent Open note reads in the panel, and it needs a note or a path"
   kept({ ...noAgent, files: {} });
   const unwritten = await mount("hws-panel", {});
   assert.equal(unwritten.clickable("open-current"), false);
+
+  // An agent changes nothing, because a note window cannot open a file that is not written yet.
+  kept({ files: {} });
+  const unwrittenWithAgent = await mount("hws-panel", {});
+  assert.equal(unwrittenWithAgent.clickable("open-current"), false);
   kept({}, { "tidy status": { ...STATUS, places: { ...STATUS.places, current: null } } });
   const none = await mount("hws-panel", {});
   assert.equal(none.clickable("open-current"), false);
@@ -1475,6 +1480,24 @@ test("a failed tidy status leaves the rest of the panel working", async () => {
   assert.match(m.text(), /Freshness unavailable\. unknown command tidy/);
   assert.match(m.text(), /Freshness unknown/);
   assert.match(m.text(), /Boards open in their own window/);
+});
+
+test("a file an agent wrote straight into the notes place lists under Notes", async () => {
+  const place = "/w/.herdr-workspace/odg-a1/notes";
+  const file = (path, more = {}) => ({ id: "a1", type: "file", path, ...more });
+  assert.equal(ctx.isNote({ id: "n1", type: "note", path: "/anywhere" }), true);
+  assert.equal(ctx.isNote(file(`${place}/briefing.md`), place), true);
+  assert.equal(ctx.isNote(file(`${place}/briefing.md`), `${place}/`), true);
+  assert.equal(ctx.isNote(file(`${place}/bundle/note.md`), place), false);
+  assert.equal(ctx.isNote(file(`${place}-old/briefing.md`), place), false);
+  assert.equal(ctx.isNote(file(`${place}/briefing.md`, { role: "feedback" }), place), false);
+  assert.equal(ctx.isNote(file(`${place}/briefing.md`)), false);
+
+  const notes = "/Users/me/Projects/checkout/.herdr-workspace/checkout-c1/notes";
+  const written = { id: "brief", type: "file", title: "odg-briefing.md", path: `${notes}/odg-briefing.md`, status: "current", createdAt: NOW };
+  kept({}, { list: [{ ...KEPT, artifacts: [written] }], "tidy status": { ...STATUS, places: { ...STATUS.places, notes } } });
+  const m = await mount("hws-panel", {});
+  assert.match(m.text(), /Notes.*odg-briefing\.md.*Artifacts \| None yet\./);
 });
 
 test("artifact rows chip only a status worth noticing and fold superseded ones", async () => {
