@@ -59,6 +59,20 @@ export function readScene(file) {
 }
 
 // The artifact that tracks a file. Reviews of the file are filed under it.
+// True for a file or link the person stopped tracking. Automatic tracking then leaves it alone.
+export function isUntracked(manifest, ref) {
+  const list = manifest.untracked ?? [];
+  if (list.length === 0) return false;
+  return list.includes(/^https?:/i.test(ref) ? ref : realOf(ref));
+}
+
+// The person or an agent asked for this file or link by name, so it is no longer set aside.
+export function forgetUntracked(draft, ref) {
+  if (!draft.untracked) return;
+  draft.untracked = draft.untracked.filter((item) => item !== ref);
+  if (draft.untracked.length === 0) delete draft.untracked;
+}
+
 export function artifactOfFile(manifest, file) {
   const real = realOf(file);
   return manifest.artifacts.find((item) => item.type === 'file' && !item.role && realOf(item.path) === real) ?? null;

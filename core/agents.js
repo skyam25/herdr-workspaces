@@ -5,9 +5,9 @@ import { registeredSession } from './agent-session.js';
 import { listManifests, updateManifest } from './manifest.js';
 import { home, transcriptPath } from './paths.js';
 
-// Every agent session a workspace has seen, oldest first. The log only grows.
-// Sessions recorded on terminals or archived tabs before the log existed join it.
-export function workspaceAgents(manifest) {
+// Every agent session a workspace has seen, oldest first, with the ones the person dropped.
+// The log only grows. Sessions recorded on terminals or archived tabs before the log existed join it.
+export function loggedAgents(manifest) {
   const agents = [...(manifest.agents ?? [])];
   const seen = new Set(agents.map((item) => item.session));
   const add = (entry) => {
@@ -24,6 +24,9 @@ export function workspaceAgents(manifest) {
   return agents;
 }
 
+// The sessions the workspace still counts. A dropped one stays in the log, so a resume never brings it back.
+export const workspaceAgents = (manifest) => loggedAgents(manifest).filter((item) => !item.dropped);
+
 export function agentTranscript(manifest, agent) {
   return agent.transcript ?? transcriptPath(agent.folder ?? manifest.folder, agent.session);
 }
@@ -31,13 +34,19 @@ export function agentTranscript(manifest, agent) {
 // Writes sessions known only from terminals or archived tabs into the log.
 // Run it before a terminal's session changes, or the old session is lost.
 export function seedAgents(draft) {
-  draft.agents = workspaceAgents(draft);
+  draft.agents = loggedAgents(draft);
 }
 
 // Adds a session to a manifest draft once. A known session keeps its first entry.
+// Only the person's own `hws agent add` brings back a session they dropped.
 export function logAgent(draft, entry) {
   if (!draft.agents) seedAgents(draft);
-  if (draft.agents.some((item) => item.session === entry.session)) return false;
+  const known = draft.agents.find((item) => item.session === entry.session);
+  if (known?.dropped && entry.source === 'manual') {
+    delete known.dropped;
+    return true;
+  }
+  if (known) return false;
   draft.agents.push({ tool: 'claude', folder: null, terminal: null, role: null, source: 'hook', ...entry, firstSeen: entry.firstSeen ?? Date.now() });
   return true;
 }

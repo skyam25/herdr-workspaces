@@ -259,3 +259,20 @@ test('Agent Brief left on the Mac gets a note that names the migration', (t) => 
   assert.equal(check.fix, 'Run hws migrate agent-brief');
   assert.match(box.hws(['doctor'], env).stdout, /note\s+Agent Brief\s+.*\n\s+Run hws migrate agent-brief/);
 });
+
+test('doctor notes a short Claude transcript retention, because recall and tidy read transcripts', (t) => {
+  const box = sandbox(t);
+  const config = join(box.dir, 'claude-home');
+  const env = { ...installed(box).env, CLAUDE_CONFIG_DIR: config };
+  const transcripts = () => run(box, env).checks.find((check) => check.name === 'Claude transcripts');
+
+  assert.deepEqual({ ok: transcripts().ok, note: transcripts().note }, { ok: true, note: true });
+  assert.match(transcripts().detail, /deletes them after 30 days, its default/);
+  assert.match(transcripts().fix, /Set "cleanupPeriodDays": 3650 in .*claude-home\/settings\.json/);
+
+  write(join(config, 'settings.json'), JSON.stringify({ cleanupPeriodDays: 60 }));
+  assert.match(transcripts().detail, /deletes them after 60 days,/);
+
+  write(join(config, 'settings.json'), JSON.stringify({ cleanupPeriodDays: 3650 }));
+  assert.deepEqual({ note: transcripts().note, detail: transcripts().detail }, { note: undefined, detail: 'kept for 3650 days' });
+});

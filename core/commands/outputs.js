@@ -168,10 +168,10 @@ function trackOutput(folder, output) {
     const manifest = callerWorkspace();
     if (!manifest) return null;
     const ready = output.status === 'ready';
-    if (output.url) return { manifest, artifact: trackDeclared(manifest, { url: output.url, title: output.title, ready }) };
-    const file = realOf(join(folder, output.ref));
-    if (!existsSync(file) || !isWork(manifest, file)) return null;
-    return { manifest, artifact: trackDeclared(manifest, { file, title: output.title, ready }) };
+    const file = output.url ? null : realOf(join(folder, output.ref));
+    if (file && (!existsSync(file) || !isWork(manifest, file))) return null;
+    const artifact = trackDeclared(manifest, { file, url: output.url, title: output.title, ready });
+    return artifact && { manifest, artifact };
   } catch {
     return null;
   }
@@ -203,7 +203,7 @@ function trackPlaceWrite(folder, output) {
     const manifest = callerWorkspace();
     const file = realOf(join(folder, output.ref));
     if (!manifest || !existsSync(file) || !isPlaceDocument(manifest, file)) return null;
-    return trackWritten(manifest, file, { draft: output.tier === 'declared' && output.status === 'drafting' }).id;
+    return trackWritten(manifest, file, { draft: output.tier === 'declared' && output.status === 'drafting' })?.id ?? null;
   } catch {
     return null;
   }

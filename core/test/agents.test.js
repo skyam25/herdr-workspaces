@@ -117,3 +117,31 @@ test('the first register on an older manifest keeps the session it replaces', (t
     ['fresh', 'hook'],
   ]);
 });
+
+test('agent remove drops a session from what the workspace counts, and only agent add brings it back', (t) => {
+  const box = sandbox(t);
+  const manifest = box.app();
+  const address = manifest.terminals[0].terminal;
+  box.json(['register', '--terminal', address, '--session', 'off-topic-1', '--folder', manifest.folder]);
+  box.json(['register', '--terminal', address, '--session', 'on-topic-2', '--folder', manifest.folder]);
+  box.transcript(manifest, 'off-topic-1', { prompt: 'plan the offsite lunch' });
+  box.transcript(manifest, 'on-topic-2', { prompt: 'fix the receipt layout' });
+  const behind = () => box.json(['tidy', 'status', '--workspace', manifest.id]).behind.sessions;
+  assert.equal(behind(), 2);
+
+  const removed = box.hws(['agent', 'remove', '--session', 'off', '--workspace', manifest.id]);
+  assert.match(removed.stdout, /demo no longer counts off-topic-1\. Its transcript stays where it is, and hws agent add --session off-topic-1 brings it back/);
+  assert.deepEqual(sessions(box, manifest.id), ['on-topic-2']);
+  assert.equal(behind(), 1);
+  assert.match(box.hws(['session', 'search', 'lunch', '--workspace', manifest.id]).stdout, /no session in demo mentions lunch/);
+  assert.equal(box.hws(['session', 'read', 'off-topic-1', '--workspace', manifest.id]).code, 1);
+  assert.deepEqual(box.manifest(manifest.id).agents.map((item) => [item.session, item.dropped ?? false]), [['off-topic-1', true], ['on-topic-2', false]]);
+
+  // The session's next start registers it again, and it stays out.
+  box.json(['register', '--terminal', address, '--session', 'off-topic-1', '--folder', manifest.folder]);
+  assert.deepEqual(sessions(box, manifest.id), ['on-topic-2']);
+  assert.equal(box.hws(['agent', 'remove', '--session', 'off-topic-1', '--workspace', manifest.id]).code, 1);
+
+  assert.equal(box.json(['agent', 'add', '--session', 'off-topic-1', '--folder', manifest.folder, '--workspace', manifest.id]).existing, false);
+  assert.deepEqual(sessions(box, manifest.id).sort(), ['off-topic-1', 'on-topic-2']);
+});

@@ -23,7 +23,7 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 | Where | Shows |
 |---|---|
 | Sidebar, Workspaces | Each workspace, its spaces and open windows, plus Unfiled work |
-| Workspace panel | Current note, what the note doesn't cover yet, artifacts, agents, open surfaces, where files go |
+| Workspace panel | Current note, what the note doesn't cover yet, artifacts, agents, open surfaces, where files go. An artifact's `···` menu marks it superseded or stops tracking it, and an ended session's `×` removes it from the workspace |
 | Right panel, Outputs | Each agent's declared deliverables, then touched documents, with Review, Open as note and Copy path |
 | Right panel, Tasks | The workspace's cards, owners and orchestrator |
 | Pane header | The terminal's address, such as `t94`, which a click copies. Chat or Terminal for an agent, and Resume or Show for its windows |
@@ -35,7 +35,7 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 
 | Source | When | Says |
 |---|---|---|
-| Session-start hook | Every Claude session in a Herdr terminal | The workspace, where files land, how fresh the note is, its own terminal address and how to reach another, the task list when the workspace has Tasks, and how to review, write notes, declare outputs and ask questions. In a kept workspace it also says that a requested document is a file in the artifacts place, where a decision is logged and how to recall an earlier session |
+| Session-start hook | Every Claude session in a Herdr terminal | The workspace, where files land, how fresh the note is, its own terminal address and how to reach another, the task list when the workspace has Tasks, and how to review, write notes, declare outputs and ask questions. In a kept workspace it also carries the current note's text and the decisions logged since, and says that a requested document is a file in the artifacts place, where a decision is logged and how to recall an earlier session |
 | `herdr-workspace` skill | The person mentions a workspace, tasks, a surface or review | Full command reference |
 | Feature skills | On matching requests | `sketch-board`, `wireframe`, `outline-first`, `behavior-review`, `feedback-items`, `tidy`, `orchestrate` |
 | Delivered prompts | Each Done | What the person did and the `hws` command to run next |
@@ -61,6 +61,7 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 | Reopen earlier work | `hws review ARTIFACT`, `hws surface open --type board --artifact A`, `hws surface resume --id S` |
 | Update the current note | Load `herdr-workspaces:tidy`. Never rewrite the note directly |
 | Keep delivered work, or save a surface | `hws artifact keep A`, `hws surface save --id S` |
+| Stop tracking work, or a session, when the person asks | `hws artifact untrack A`, `hws agent remove --session S` |
 | Reach a terminal the person names, such as `t7` | `hc read T`, `hc send T "text"`, `--terminal T`. `hc ls` lists them |
 
 After opening any surface, the agent ends its turn. The person's answer arrives as the next prompt.
@@ -118,4 +119,5 @@ hws migrate agent-brief --apply    # uninstall and move the rest to the Trash
 
 - Codex agents get no session-start text or skills, because both come from the Claude plugin. A Codex agent learns `hws` only from card prompts and delivered prompts.
 - Surfaces need a Herdr terminal. A Claude session in another terminal gets none of this.
+- Recall and tidy read Claude Code's transcripts, which Claude Code deletes after `cleanupPeriodDays`, 30 by default. `hws doctor` notes a short period.
 - Nothing above has been tried with a real pointer yet. `docs/NEXT-STEPS.md` lists the hand checks.

@@ -269,7 +269,7 @@ test('a review of the pass proposal does not count as behind when an agent ran t
   assert.deepEqual(box.json(['artifact', 'scan', '--workspace', manifest.id]).tracked, []);
 });
 
-test('commits that only touch drafts or the note records do not count', (t) => {
+test('commits that only touch drafts, the note records or tracked artifacts do not count', (t) => {
   const box = sandbox(t);
   const manifest = box.app();
   git(manifest.folder, 'init', '-q');
@@ -284,6 +284,12 @@ test('commits that only touch drafts or the note records do not count', (t) => {
   save(`${scratch}/draft.json`, 'Auto-commit draft');
   save(noteOf(manifest).slice(manifest.folder.length + 1), 'Auto-commit note');
   assert.equal(status(box, manifest).behind.commits, 0);
+
+  // A commit that only saves a tracked artifact counts once, as the artifact.
+  save('brief.md', 'Auto-commit brief');
+  assert.equal(status(box, manifest).behind.commits, 1);
+  box.json(['artifact', 'add', '--file', join(manifest.folder, 'brief.md'), '--in-place', '--workspace', manifest.id]);
+  assert.deepEqual(status(box, manifest).behind, { sessions: 0, artifacts: 1, commits: 0, cards: 0 });
 
   save('plan.md', 'Real work');
   const result = status(box, manifest);

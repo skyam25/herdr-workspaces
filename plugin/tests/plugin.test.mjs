@@ -29,13 +29,13 @@ const PLACES_SENTENCE =
 const FRESHNESS = "Current is 3 sessions and 2 artifacts behind, last tidied Nov 3.";
 
 // A fake `hws tidy status --json` body with the given places and line.
-function status({ places = PLACES, writers = {}, line = FRESHNESS } = {}) {
-  const body = { tidiedAt: null, stage: null, behind: { sessions: 3, artifacts: 2, commits: 0, cards: 0 }, items: [], live: false, places, writers, line };
+function status({ places = PLACES, writers = {}, line = FRESHNESS, tidiedAt = null } = {}) {
+  const body = { tidiedAt, stage: null, behind: { sessions: 3, artifacts: 2, commits: 0, cards: 0 }, items: [], live: false, places, writers, line };
   return `echo '${JSON.stringify(body)}'`;
 }
 
 const REGISTER = `bin register --terminal t13 --session sess-1 --folder ${FOLDER} --json`;
-const WORKSPACE_CALLS = [REGISTER, "bin artifact scan --json", "bin current --line", "bin tidy status --json"].sort();
+const WORKSPACE_CALLS = [REGISTER, "bin artifact scan --json", "bin current --line", "bin decision list --json", "bin tidy status --json"].sort();
 const NOTE_RULE_TEXT = "load the herdr-workspaces:tidy skill";
 
 let dir;
@@ -66,6 +66,7 @@ function stub(
     json = `echo '${MANIFEST}'`,
     tidy = ":",
     scan = ":",
+    decisions = ":",
     match = ":",
   } = {},
 ) {
@@ -81,6 +82,7 @@ case "$1 $2" in
   "current --json") ${json} ;;
   "tidy status") ${tidy} ;;
   "artifact scan") ${scan} ;;
+  "decision list") ${decisions} ;;
   "space match") ${match} ;;
   register*) ${register} ;;
 esac
@@ -379,6 +381,80 @@ describe("session-start hook", () => {
 
     assert.ok(context.includes(WORKSPACE_OUTPUTS));
     assert.ok(!context.includes(OUTPUTS));
+  });
+
+  // A kept workspace whose current note is a real file under the test folder.
+  function withNote(text, more = {}) {
+    const current = join(dir, "CURRENT.md");
+    if (text !== null) writeFileSync(current, text);
+    return { current, tidy: status({ places: { ...PLACES, current }, ...more }) };
+  }
+
+  const NOTE_HEAD = "This workspace's current note follows. It says where the work stands, so start from it, and trust the work itself where the two differ.";
+
+  it("starts a session from the current note, placed before the rules", () => {
+    const note = "# Current\n\n## Goal\n- Customers get a receipt [file:README.md]\n\n## Now\n- Notes open in their own window";
+    const { tidy } = withNote(`${note}\n`);
+    homeStub({ tidy });
+    const context = contextOf(run(HOOK, { bundle: HERDR_APP }));
+
+    assert.ok(context.includes(`${NOTE_HEAD}\n\n${note}\n\n${TERMINAL}`));
+    assert.ok(!context.includes("The note continues"));
+  });
+
+  it("says nothing about a note that is not written yet", () => {
+    const { tidy } = withNote(null);
+    homeStub({ tidy });
+    const context = contextOf(run(HOOK, { bundle: HERDR_APP }));
+
+    assert.ok(!context.includes("current note follows"));
+    assert.ok(!context.includes("says where the work stands"));
+  });
+
+  it("cuts a long note at a line and keeps the whole context under Claude Code's limit", () => {
+    const lines = Array.from({ length: 400 }, (_, i) => `- line ${i} of a note that runs far past what a session start can carry`);
+    const { tidy, current } = withNote(lines.join("\n"));
+    const many = Array.from({ length: 40 }, (_, i) => ({ id: `a${i}`, type: "file", title: `Document ${i}`, path: `${FOLDER}/docs/a-long-folder-name/document-number-${i}.md`, status: "current" }));
+    homeStub({ tidy, scan: `echo '${JSON.stringify({ tracked: many, candidates: [] })}'` });
+    const context = contextOf(run(HOOK, { bundle: HERDR_APP }));
+
+    assert.ok(context.length <= 10000, String(context.length));
+    assert.ok(context.includes(`${lines[0]}\n${lines[1]}`));
+    const shown = context.slice(context.indexOf(NOTE_HEAD), context.indexOf("The note continues"));
+    assert.ok(shown.trimEnd().endsWith("can carry"));
+    assert.ok(context.includes(`The note continues in ${current}.`));
+    assert.ok(context.includes(ASK));
+  });
+
+  it("names the decisions in force that a tidied note may not list yet", () => {
+    const day = (ms) => {
+      const date = new Date(ms);
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    };
+    const tidiedAt = Date.now() - 3 * 86400000;
+    const log = {
+      path: "/d/decisions.md",
+      writer: null,
+      decisions: [
+        { id: "D-001", decidedAt: day(tidiedAt - 5 * 86400000), title: "Receipts use PDF", replacedBy: null },
+        { id: "D-002", decidedAt: day(tidiedAt), title: "Receipts use HTML", replacedBy: "D-003" },
+        { id: "D-003", decidedAt: day(Date.now()), title: "Receipts use plain text", replacedBy: null },
+      ],
+    };
+    const decisions = `echo '${JSON.stringify(log)}'`;
+
+    const tidied = withNote("# Current", { tidiedAt });
+    homeStub({ tidy: tidied.tidy, decisions });
+    const later = contextOf(run(HOOK, { bundle: HERDR_APP }));
+    assert.ok(later.includes(`Decisions in force that the note may not list yet, from the decision log:\n- D-003 · ${day(Date.now())} · Receipts use plain text\n\n`));
+    assert.ok(!later.includes("D-001"));
+    assert.ok(!later.includes("D-002"));
+
+    const unwritten = withNote(null);
+    homeStub({ tidy: unwritten.tidy, decisions });
+    const all = contextOf(run(HOOK, { bundle: HERDR_APP }));
+    assert.ok(all.includes(`Decisions in force, from the decision log:\n- D-003 · ${day(Date.now())} · Receipts use plain text\n- D-001 · `));
+    assert.ok(!all.includes("D-002"));
   });
 
   it("keeps the plain outputs paragraph when another tool writes the artifacts place", () => {

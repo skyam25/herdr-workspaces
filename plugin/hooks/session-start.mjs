@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 
 import { hws, parse } from "./hws.mjs";
@@ -97,6 +98,13 @@ const terminalContext = (terminal) => [
 ].join(" ");
 
 const LISTED_ARTIFACTS = 12;
+const LISTED_DECISIONS = 10;
+
+// Claude Code cuts a hook's context at 10,000 characters and shows only its first 2,000 after that.
+// The rules come first in the budget, and the note takes what is left.
+const CONTEXT_MAX = 9500;
+const NOTE_MAX = 4000;
+const NOTE_MIN = 400;
 
 // `hws current --line` says a workspace has no Tasks in its first line. Instructions follow on later lines.
 function hasNoTasks(line) {
@@ -153,6 +161,61 @@ function artifactsContext(scan) {
   return parts.join("\n\n");
 }
 
+function readNote(path) {
+  try {
+    return readFileSync(path, "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
+// Whole lines of the note that fit in `room` characters.
+function fitted(note, room) {
+  if (note.length <= room) return { text: note, cut: false };
+  const kept = [];
+  let used = 0;
+  for (const line of note.split("\n")) {
+    if (used + line.length + 1 > room) break;
+    kept.push(line);
+    used += line.length + 1;
+  }
+  return { text: kept.join("\n").trimEnd(), cut: true };
+}
+
+// The note is the workspace's own summary, so a new session starts from it without being asked to.
+function noteContext(path, shown, room) {
+  const note = readNote(path);
+  if (!note) return "";
+  const pointer = `This workspace's current note says where the work stands. Read ${shown} before you start.`;
+  if (room < NOTE_MIN) return pointer;
+  const { text, cut } = fitted(note, Math.min(room, NOTE_MAX));
+  if (!text) return pointer;
+  return [
+    "This workspace's current note follows. It says where the work stands, so start from it, and trust the work itself where the two differ.",
+    text,
+    cut && `The note continues in ${shown}.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+const localDay = (ms) => {
+  const date = new Date(ms);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
+
+// A tidied note already lists the decisions in force then, so only later ones are named.
+function decisionsContext(log, tidiedAt) {
+  const inForce = (Array.isArray(log?.decisions) ? log.decisions : []).filter((item) => item && !item.replacedBy && typeof item.title === "string");
+  const since = tidiedAt ? localDay(tidiedAt) : "";
+  const fresh = inForce.filter((item) => String(item.decidedAt ?? "") >= since).reverse();
+  if (fresh.length === 0) return "";
+  const rows = fresh.slice(0, LISTED_DECISIONS).map((item) => `- ${item.id} · ${item.decidedAt} · ${oneLine(item.title)}`);
+  const more = fresh.length - rows.length;
+  const head = tidiedAt ? "Decisions in force that the note may not list yet, from the decision log:" : "Decisions in force, from the decision log:";
+  return [head, ...rows, ...(more > 0 ? [`- and ${more} more, listed by \`hws decision list\``] : [])].join("\n");
+}
+
 const quoted = (name) => `"${oneLine(name)}"`;
 
 function listNames(names) {
@@ -195,9 +258,9 @@ async function main() {
   // Places and freshness only exist inside a workspace. Reading them never creates a folder.
   // Outside one, the same round asks which workspace owns this folder. A failed current asks nothing.
   const outside = line === "" && Boolean(terminal);
-  const [status, scan, match] = line
-    ? [...(await Promise.all([hws(["tidy", "status", "--json"]), hws(["artifact", "scan", "--json"])])).map(parse), null]
-    : [null, null, outside ? parse(await hws(["space", "match", "--json"])) : null];
+  const [status, scan, log, match] = line
+    ? [...(await Promise.all([hws(["tidy", "status", "--json"]), hws(["artifact", "scan", "--json"]), hws(["decision", "list", "--json"])])).map(parse), null]
+    : [null, null, null, outside ? parse(await hws(["space", "match", "--json"])) : null];
   const freshness = typeof status?.line === "string" ? status.line.trim() : "";
   const workspace = [line, placesSentence(status?.places ?? {}, folder), freshness];
 
@@ -209,8 +272,9 @@ async function main() {
   const own = (role) => kept && typeof status.places[role] === "string" && status.places[role] !== "" && !status.writers?.[role];
   const outputs = own("artifacts") ? workspaceOutputs(show(status.places.artifacts, folder, "/")) : OUTPUTS;
 
-  const context = [
-    workspace.filter(Boolean).join(" "),
+  const head = [workspace.filter(Boolean).join(" ")];
+  const rules = [
+    kept && decisionsContext(log, status.tidiedAt),
     herdr && terminalContext(terminal),
     kept && NOTE_RULE,
     kept && RECALL,
@@ -224,9 +288,12 @@ async function main() {
     herdr && ASK,
     herdr && process.env.HWS_ON_PATH !== "1" && HWS_PATH,
     matchContext(match),
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  ];
+  const joined = (parts) => parts.filter(Boolean).join("\n\n");
+  const room = CONTEXT_MAX - joined([...head, ...rules]).length;
+  const note = kept ? noteContext(status.places.current, show(status.places.current, folder), room) : "";
+
+  const context = joined([...head, note, ...rules]);
   if (!context) return;
 
   await print(

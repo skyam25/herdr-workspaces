@@ -48,6 +48,8 @@ A document the person asks for is a Markdown or HTML file in the `artifacts` pla
 | Another finished file that should move into a place | `hws artifact add --file F --title X` |
 | A file that lives elsewhere and should stay there | `hws artifact add --file F --in-place --title X` |
 | A claude.ai artifact or other web document | `hws artifact add --url URL --title X` |
+| Work the person no longer wants tracked | `hws artifact untrack ID`. A file or link stays where it is, and a bundle goes to the Trash. Only run it when the person asks |
+| A session the person wants out of this workspace | `hws agent remove --session ID`. Its transcript stays. Only run it when the person asks |
 
 To change that folder, run `hws set --home PATH`. PATH must already exist. `hws set --home ""` puts the files back in the folder you run in. The change moves no files and only sets where new work lands, so tell the person if existing work should move too.
 

@@ -6,7 +6,7 @@ import { closeSync, existsSync, openSync, readdirSync, readSync, realpathSync, s
 import { basename, dirname, join, relative, resolve } from 'node:path';
 
 import { workspaceAgents } from './agents.js';
-import { isTrackedWork, realOf } from './artifacts.js';
+import { isTrackedWork, isUntracked, realOf } from './artifacts.js';
 import { outputsFileOf, readOutputs, safeId } from './output-files.js';
 import { allPlaces, homeOf, isForeign, isKept, placeOf } from './places.js';
 
@@ -196,10 +196,10 @@ function candidatesOf(manifest, tracked) {
   const owned = files.filter((path) => OUTPUT.test(path)).map((path) => ({ path, title: linked.get(path)?.title ?? null, foundIn: linked.get(path)?.foundIn ?? null, origin: 'folder' }));
   const reached = [...linked].filter(([path]) => !owned.some((item) => item.path === path)).map(([path, { title, foundIn }]) => ({ path, title, foundIn, origin: 'linked' }));
   const local = firstOf([...declared.files, ...placeFiles(manifest), ...owned, ...reached], (item) => realOrSame(item.path))
-    .filter(({ path }) => path !== note && !taken.has(realOrSame(path)))
+    .filter(({ path }) => path !== note && !taken.has(realOrSame(path)) && !isUntracked(manifest, path))
     .map((item) => ({ kind: 'file', ...item, modifiedAt: statSync(item.path).mtimeMs }))
     .sort((a, b) => b.modifiedAt - a.modifiedAt);
-  const links = firstOf([...declared.web, ...web.values()], (item) => item.url).filter(({ url }) => !taken.has(url));
+  const links = firstOf([...declared.web, ...web.values()], (item) => item.url).filter(({ url }) => !taken.has(url) && !isUntracked(manifest, url));
   return [...links, ...local];
 }
 

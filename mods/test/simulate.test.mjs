@@ -2522,12 +2522,49 @@ test("a round-trip's menu offers Keep, which keeps it", async () => {
   await m.click("more-new");
   const spec = H.overlays.at(-1);
   assert.equal(spec.props.artifact.transient, true);
-  assert.equal(spec.height, 4 * 28 + 8);
+  assert.equal(spec.height, 6 * 28 + 8);
   const menu = await mount("hws-panel", { ...spec.props, overlay: "ov7" }, H);
-  assert.match(menu.text(), /Open sketch \| Show in Finder \| Copy for Claude \| Keep/);
+  assert.match(menu.text(), /Open sketch \| Show in Finder \| Copy for Claude \| Keep \| Mark superseded \| Move to Trash/);
   await menu.click("row-menu-keep");
   await menu.settle();
   assert.deepEqual(args(H).at(-1), ["artifact", "keep", "new", "--json"]);
+});
+
+test("the artifact menu changes the status and stops tracking", async () => {
+  const file = { id: "brief", type: "file", path: "/w/notes/brief.md", prompt: "/w/notes/brief.md", status: "current" };
+  const H = setup({});
+  const m = await mount("hws-panel", menuFor(file), H);
+  assert.match(m.text(), /Copy for Claude \| Mark superseded \| Stop tracking/);
+  await m.click("row-menu-status");
+  await m.settle();
+  assert.deepEqual(args(H).at(-1), ["artifact", "set", "brief", "--status", "superseded", "--json"]);
+
+  const old = await mount("hws-panel", menuFor({ ...file, status: "superseded" }), H);
+  assert.match(old.text(), /Mark current \| Stop tracking/);
+  await old.click("row-menu-untrack");
+  await old.settle();
+  assert.deepEqual(args(H).at(-1), ["artifact", "untrack", "brief", "--json"]);
+
+  const link = await mount("hws-panel", menuFor({ id: "doc", type: "link", path: "https://claude.ai/artifact/x" }), H);
+  assert.match(link.text(), /Open in browser \| Copy link \| Mark superseded \| Stop tracking/);
+  const board = await mount("hws-panel", menuFor(BOARD_ARTIFACT), H);
+  assert.match(board.text(), /Mark superseded \| Move to Trash/);
+});
+
+test("an ended session can leave the workspace from its row, and a running one cannot", async () => {
+  const log = [
+    { session: "run-1", title: "Fix the receipt", status: "active", activeAt: NOW, alsoIn: [] },
+    { session: "end-2", title: "Plan the offsite", status: "ended", activeAt: NOW - 3600000, alsoIn: [] },
+  ];
+  const H = kept({}, { agents: { workspace: "spc1", agents: log } });
+  const m = await mount("hws-panel", {});
+  await m.settle();
+  assert.match(m.text(), /1 running · 1 ended/);
+  assert.equal(m.has("agent-drop-run-1"), false);
+  await m.click("agent-drop-end-2");
+  await m.settle();
+  assert.ok(args(H).some((a) => a.join(" ") === "agent remove --session end-2 --workspace spc1 --json"));
+  assert.match(m.text(), /Removed the session from this workspace\. Its transcript stays\./);
 });
 
 test("a kept artifact's menu has no Keep", async () => {
