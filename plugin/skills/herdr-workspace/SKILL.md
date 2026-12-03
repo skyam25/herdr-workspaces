@@ -221,6 +221,8 @@ This runs the surface command line against this terminal's newest open surface. 
 | `behavior` | `herdr-workspaces:behavior-review` |
 | `feedback` | `herdr-workspaces:feedback-items` |
 
+A diagram the person asks for goes on a sketch. Load `herdr-workspaces:sketch-board`, write a flowchart or a sequence diagram as Mermaid, and draw it with `draw --mermaid FILE`. Do not publish it as a Claude artifact, and do not put Mermaid in a note, which shows it as code.
+
 For a UI mockup that needs no surface, load `herdr-workspaces:wireframe`. It renders an SVG with `${CLAUDE_PLUGIN_ROOT}/bin/wireframe-render.mjs`.
 
 ## Keep work

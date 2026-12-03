@@ -118,8 +118,17 @@ function checkSkeleton(v: unknown, i: number): Skeleton {
   return o as unknown as Skeleton;
 }
 
+/** Mermaid's own limit on a diagram's text. */
+const MAX_MERMAID = 50_000;
+
 export function parseDraw(body: unknown): DrawRequest {
   const o = object(body, 'body');
+  if (o.mermaid !== undefined) {
+    if (typeof o.mermaid !== 'string' || o.mermaid.trim() === '') fail('body.mermaid must be a Mermaid diagram');
+    if (o.mermaid.length > MAX_MERMAID) fail(`body.mermaid is over ${MAX_MERMAID} characters`);
+    if (o.elements !== undefined) fail('body takes elements or mermaid, not both');
+    return { elements: [], mermaid: o.mermaid };
+  }
   if (!Array.isArray(o.elements)) fail('body.elements must be an array');
   return { elements: o.elements.map(checkSkeleton) };
 }

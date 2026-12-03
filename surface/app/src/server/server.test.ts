@@ -88,6 +88,8 @@ describe('errors', () => {
       ['POST', '/sessions', { sessionId: 's' }, /cwd/],
       ['POST', '/sessions', [], /object/],
       ['POST', '/boards/b/draw', { elements: [{ type: 'blob' }] }, /type/],
+      ['POST', '/boards/b/draw', { mermaid: '  ' }, /Mermaid diagram/],
+      ['POST', '/boards/b/draw', { mermaid: 'flowchart TD', elements: [] }, /not both/],
       ['POST', '/boards/b/draw', { elements: [{ type: 'text', x: null }] }, /finite/],
       ['POST', '/boards/b/draw', { elements: [{ type: 'text', id: 4 }] }, /id/],
       ['POST', '/boards/b/draw', { elements: [{ type: 'arrow', start: {} }] }, /start/],

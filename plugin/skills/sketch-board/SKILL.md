@@ -1,6 +1,6 @@
 ---
 name: sketch-board
-description: This skill should be used when the user asks to draw on or read a sketch in Herdr, mentions the sketch, the sketch window or the board they drew on, asks Claude to draw a diagram or flow for them on a sketch, or asks what they drew or sketched. Also use it to look at their sketch before answering a question about it, and to post screenshots of a browser session Claude drives so the user can follow it and mark it up. Explains how to open a sketch with `hws surface open --type board` and drive it with `hws surface cli`.
+description: This skill should be used when the user asks for a diagram, a flowchart, a system or architecture diagram, a sequence diagram or a Mermaid diagram, asks to draw or render something on a whiteboard, a canvas or a sketch, asks to draw on or read a sketch in Herdr, mentions the sketch, the sketch window or the board they drew on, or asks what they drew or sketched. A diagram goes on a Herdr sketch, not in a Claude artifact or a note. Also use it to look at their sketch before answering a question about it, and to post screenshots of a browser session Claude drives so the user can follow it and mark it up. Explains how to open a sketch with `hws surface open --type board`, draw a Mermaid diagram on it and drive it with `hws surface cli`.
 ---
 
 # Sketch board
@@ -38,6 +38,7 @@ Each command runs against this terminal's open sketch. `--json` prints the raw r
 | `hws surface cli --type board -- read [--region x,y,w,h]` | Prints the elements as text |
 | `hws surface cli --type board -- png [--region x,y,w,h] [--max-edge 1400] [--out <path>]` | Writes a PNG and prints its path |
 | `hws surface cli --type board -- draw --file f.json` | Adds elements from a JSON file |
+| `hws surface cli --type board -- draw --mermaid f.mmd` | Lays out a Mermaid diagram as shapes |
 | `hws surface cli --type board -- snap <image> [--caption <text>] [--note <text>] [--width 720]` | Adds a screenshot as the next numbered step |
 | `hws surface cli --type board -- update --file f.json` | Changes elements by id |
 | `hws surface cli --type board -- delete <id>...` | Removes elements by id |
@@ -64,6 +65,26 @@ f3 freedraw at 300,420 120×60 (user)
 An image costs about 1 to 2k tokens, so crop to the area you need. A frame's line in `read` gives its region.
 
 Elements marked `(user)` are the user's. Elements marked `(claude)` are yours.
+
+## Draw a diagram
+
+For a flowchart, a system diagram or a sequence diagram, write Mermaid and let the sketch lay it out. Do not place the boxes yourself.
+
+1. Write the diagram to a `.mmd` file under `.feedback/scratch/`, or in `hws place scratch` inside a workspace. A Markdown file works too, and its first `mermaid` block is drawn.
+2. Open a sketch, then draw the file.
+
+   ```bash
+   hws surface cli --type board -- draw --mermaid .feedback/scratch/gate-system.mmd
+   ```
+
+3. Run `png` and Read it to check the result, then tell the user what the sketch shows.
+
+- A flowchart or a sequence diagram becomes shapes and arrows. Each node keeps its Mermaid id, so `update` and `delete` take those ids.
+- Any other kind, such as a class, state or entity diagram, becomes one picture, and `draw` warns about it. Redraw it as a flowchart when the user needs to move or mark its parts.
+- The diagram lands at the top of an empty sketch, or below what the sketch already holds.
+- Mermaid that does not parse is refused with Mermaid's own error, and the sketch stays as it was. Fix the file and draw again.
+- To change a drawn diagram's structure, `delete` its elements and draw the file again. Use `update` for a label or a colour.
+- Draw with JSON, as below, for a few boxes, notes beside a diagram, or anything Mermaid cannot say.
 
 ## Draw
 

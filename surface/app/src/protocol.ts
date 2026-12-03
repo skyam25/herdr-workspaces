@@ -385,6 +385,8 @@ export interface Skeleton {
 
 export interface DrawRequest {
   elements: Skeleton[];
+  /** A Mermaid diagram the board lays out itself. It takes the place of `elements`. */
+  mermaid?: string;
 }
 
 export interface DrawResponse {
