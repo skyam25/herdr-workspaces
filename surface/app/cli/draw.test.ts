@@ -32,6 +32,39 @@ describe('draw', () => {
     expect(app.seen[0].body).toEqual({ elements });
   });
 
+  it('sends a Mermaid file as text for the board to lay out', async () => {
+    fs.writeFileSync(path.join(app.dir, 'flow.mmd'), 'flowchart TD\n  A --> B\n');
+    const r = await run(['draw', '--mermaid', 'flow.mmd']);
+    expect(r.code).toBe(0);
+    expect(app.seen[0]).toEqual({ method: 'POST', url: '/boards/current/draw', body: { mermaid: 'flowchart TD\n  A --> B' } });
+  });
+
+  it('takes the first mermaid block of a Markdown file', async () => {
+    fs.writeFileSync(path.join(app.dir, 'doc.md'), '# Gate\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nNotes.\n');
+    await run(['draw', '--mermaid', 'doc.md']);
+    expect(app.seen[0].body).toEqual({ mermaid: 'flowchart LR\n  A --> B' });
+  });
+
+  it('refuses a Mermaid file that is missing or empty', async () => {
+    fs.writeFileSync(path.join(app.dir, 'empty.mmd'), '\n');
+    const empty = await run(['draw', '--mermaid', 'empty.mmd']);
+    expect(empty.stderr).toContain('holds no Mermaid diagram');
+    const gone = await run(['draw', '--mermaid', 'gone.mmd']);
+    expect(gone.stderr).toContain('no file gone.mmd');
+    const both = await run(['draw', '--mermaid', 'empty.mmd', '--file', 'd.json']);
+    expect(both.stderr).toContain('not both');
+    expect([empty.code, gone.code, both.code]).toEqual([2, 2, 2]);
+    expect(app.seen).toEqual([]);
+  });
+
+  it('prints the reason Mermaid gives for a diagram it cannot read, with exit 1', async () => {
+    fs.writeFileSync(path.join(app.dir, 'bad.mmd'), 'flowchart TD\n  A -->\n');
+    app.handler = fail('bad_request', 'Mermaid could not read the diagram. Parse error on line 2', 400);
+    const r = await run(['draw', '--mermaid', 'bad.mmd']);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('Mermaid could not read the diagram');
+  });
+
   it('reads --file relative to cwd', async () => {
     fs.writeFileSync(path.join(app.dir, 'd.json'), JSON.stringify(elements));
     const r = await run(['draw', '--file', 'd.json']);

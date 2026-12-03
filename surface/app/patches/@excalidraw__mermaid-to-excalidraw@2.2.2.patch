@@ -1,0 +1,16 @@
+diff --git a/dist/parser/flowchart.js b/dist/parser/flowchart.js
+index 57130011f5378a55b7d5e7d23383ee69959ba8fd..571e11bdf73848a33dbaa7da95cf958cbcea26cf 100644
+--- a/dist/parser/flowchart.js
++++ b/dist/parser/flowchart.js
+@@ -104,7 +104,10 @@ const parseSubGraph = (data, containerEl, classes) => {
+         return n;
+     });
+     // Get position
+-    const el = containerEl.querySelector(`[id='${data.id}']`);
++    // Newer Mermaid puts the diagram's id in front of a subgraph's id.
++    const diagramId = containerEl.querySelector("svg")?.id;
++    const el = containerEl.querySelector(`[id='${data.id}']`) ??
++        containerEl.querySelector(`[id='${diagramId}-${data.id}']`);
+     if (!el) {
+         throw new Error("SubGraph element not found");
+     }

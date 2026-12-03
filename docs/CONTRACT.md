@@ -758,6 +758,7 @@ The first page to load opens the surface's file with `POST /open`. The host's st
 | Verbs | Surface | State |
 |---|---|---|
 | `status`, `sessions`, `boards`, `read`, `png`, `draw`, `snap`, `update`, `delete` | Board | Works. Without `--board` they act on the board the surface shows. `png` writes under the shell folder's `.feedback/boards/` |
+| `draw --mermaid FILE` | Board | Sends the file's Mermaid text, or the first `mermaid` block of a Markdown file, and the sketch lays it out with Excalidraw's converter. A flowchart or a sequence diagram becomes shapes whose nodes keep their Mermaid ids, restyled as Claude's elements. Any other kind becomes one picture, with a warning. The diagram lands at 0,0 on an empty board, or 80 px below what the board holds. Text Mermaid cannot parse exits 1 and changes nothing. A missing or empty file, or `--file` with `--mermaid`, exits 2 |
 | `open [--board B] [--prompt X]`, `open --output F [--feedback]` | Any | Works, and changes what that surface shows |
 | `outline list\|show\|apply` | Page on an `.outline.md` file, or any surface whose session folder holds the outline | Works. Write's outline view reloads live |
 | `outline new` | Any | Works, and opens the outline in that surface. `hws outline new` makes one before any surface exists |
@@ -1433,7 +1434,7 @@ A surface runs on this computer. The `+` menu is hidden for a remote agent, and 
 |---|---|---|
 | `herdr-workspace` | When the person mentions a workspace, the task list, where files land, a surface, or looking over a page | Explains the manifest, places, the task list, `hws review` and surfaces. Says a requested document is a file in the `artifacts` place, and how to recall earlier sessions with `hws session search` and `hws session read`. Allows one dated line with a cite under Decisions in force in the current note |
 | `orchestrate` | By the first prompt of `hws orchestrator start` | Runs the board |
-| `sketch-board` | When the person asks to draw on or read a sketch | Drives a board surface with `hws surface cli --type board` |
+| `sketch-board` | When the person asks for a diagram, a flowchart or a drawing on a whiteboard or canvas, or asks to draw on or read a sketch | Drives a board surface with `hws surface cli --type board` |
 | `wireframe` | When the person wants a UI wireframe or mockup | Renders the wireframe DSL to SVG with `plugin/bin/wireframe-render.mjs`, and shows it through `hws review` on request |
 | `outline-first` | When the person asks to outline a document or page before writing it | Creates the outline with `hws outline new`, opens it with `hws review` and edits it with `hws surface cli --type page -- outline` |
 | `behavior-review` | When the person asks for behavior rules or acceptance criteria beside an HTML prototype | Edits rules with `hws surface cli --type page -- behavior` on a prototype open in `hws review` |
@@ -1475,6 +1476,7 @@ In a kept workspace the hook also tells the session to use the `herdr-workspaces
 | Review | In a Herdr app terminal in a workspace | `hws review FILE`, never `--standalone`, and a note when the person only wants to read or edit |
 | Note | In every Herdr app terminal | `hws surface open --type note --file F --terminal $HC_TERMINAL_ID` for a Markdown file, never `open` or another editor, and `hws review` when the agent wants comments |
 | Paste | In every Herdr app terminal | Paste-ready text goes to a Markdown file opened as a note |
+| Diagram | In every Herdr app terminal | A requested diagram, flowchart or whiteboard drawing goes on a sketch through the `herdr-workspaces:sketch-board` skill, with `draw --mermaid FILE` for a flowchart or a sequence diagram. Never a Claude artifact or a web page unless the person names one, and never Mermaid in a note |
 | Outputs | In every Herdr app terminal | `hws output add` for a requested doc, brief, report, spec, page or deck, and that touched documents are listed already, so the agent declares only the deliverable asked for. In a kept workspace whose `artifacts` place `hws` writes, the paragraph first says to write the document as a Markdown or HTML file in that place, which it names, even when a document connector such as Claude Docs or Google Docs is available, to make a web document only when the person names one, and that declaring it tracks it in the workspace |
 | Ask | In every Herdr app terminal | `hws ask`, the question shape, and that the answers arrive as the next prompt |
 | PATH | In a Herdr app terminal whose own PATH holds no `hws` | Run it as `~/.local/bin/hws`. `session-start.sh` looks before it adds `~/.local/bin` to its own PATH, and passes `HWS_ON_PATH=1` when it finds one |

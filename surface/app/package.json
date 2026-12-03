@@ -34,6 +34,7 @@
   },
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
+    "@excalidraw/mermaid-to-excalidraw": "2.2.2",
     "@tiptap/core": "3.34.0",
     "@tiptap/extension-bubble-menu": "3.34.0",
     "@tiptap/extension-image": "3.34.0",

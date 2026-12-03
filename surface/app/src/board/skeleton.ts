@@ -66,7 +66,7 @@ export const DEFAULT_SIZE: Record<string, { width: number; height: number }> = {
  * The user's own tools keep Excalidraw's hand-drawn defaults.
  */
 export const CLAUDE_ROUGHNESS = 0;
-const CLAUDE_ARROWHEAD = 'triangle';
+export const CLAUDE_ARROWHEAD = 'triangle';
 
 const DEFAULT_FRAME = { width: 400, height: 300 };
 const DEFAULT_LINE_LENGTH = 120;

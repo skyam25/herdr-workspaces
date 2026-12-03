@@ -14,7 +14,8 @@ import type { StrokeEvent } from '../voice/types';
 import { buildTimeline } from '../voice/timeline';
 import type { PlannedFile } from '../board/skeleton';
 import { shrinkImages, textOf } from './images';
-import { drawElements, readElements, removeElements, updateElements } from './ops';
+import { parseMermaid } from './mermaid';
+import { drawDiagram, drawElements, readElements, removeElements, updateElements } from './ops';
 import { renderPng } from './png';
 import { Recorder, type RecordedSegment } from './recorder';
 import { applyPlan, imagesFor, isBusy, joinGroup, plan as planStack } from './stack';
@@ -514,6 +515,15 @@ export class BoardController {
           return readElements(a.board, h.elements, a.region, seen);
         }
         case 'draw': {
+          if (typeof a.req?.mermaid === 'string') {
+            const diagram = await parseMermaid(a.req.mermaid);
+            await loadFonts(JSON.stringify(diagram.skeletons));
+            const h = await this.sceneFor(a.board);
+            const { next, response, files } = drawDiagram(h.elements, diagram, a.batchId);
+            await h.commit(next, files);
+            if (a.board === this.board) revealIfHidden(this.api!, response.ids);
+            return response;
+          }
           const drawReq = await shrinkImages(a.req);
           await loadFonts(textOf(drawReq));
           const h = await this.sceneFor(a.board);

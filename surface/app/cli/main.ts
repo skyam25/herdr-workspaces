@@ -94,7 +94,7 @@ const VALUE_FLAGS = new Set([
   'board', 'region', 'max-edge', 'out', 'file', 'prompt', 'session', 'caption', 'note', 'width', 'layout',
   'title', 'labels', 'url', 'path', 'status', 'limit', 'folder',
   'label', 'source', 'change', 'where', 'round', 'commit', 'date', 'items', 'id', 'output',
-  'target', 'kind', 'ops', 'initiative', 'page',
+  'target', 'kind', 'ops', 'initiative', 'page', 'mermaid',
 ]);
 /** Value flags that may repeat. The last value also reads as the flag's one value. */
 const LIST_FLAGS = new Set(['src', 'related', 'option', 'text']);
@@ -211,6 +211,22 @@ async function readInput(ctx: Ctx): Promise<unknown> {
   } catch (e) {
     throw new InputError(`invalid JSON: ${(e as Error).message}`);
   }
+}
+
+const MERMAID_FENCE = /^```mermaid[^\n]*\n([\s\S]*?)^```/m;
+
+/** Reads a Mermaid diagram from a file. A Markdown file gives its first `mermaid` block. */
+async function readMermaid(ctx: Ctx, file: string): Promise<string> {
+  if (str(ctx.args, 'file')) throw new UsageError('pass --file or --mermaid, not both');
+  let text: string;
+  try {
+    text = await readFile(path.resolve(cwdOf(ctx), file), 'utf8');
+  } catch {
+    throw new InputError(`no file ${file}`);
+  }
+  const diagram = (MERMAID_FENCE.exec(text)?.[1] ?? text).trim();
+  if (diagram === '') throw new InputError(`${file} holds no Mermaid diagram`);
+  return diagram;
 }
 
 /** Swaps each image's `file` for its data URL and fills in a missing width or height. */
@@ -922,8 +938,11 @@ const COMMANDS: Record<string, (ctx: Ctx) => Promise<void>> = {
   },
 
   async draw(ctx) {
-    const elements = await resolveImages(ctx, validateDraw(await readInput(ctx)));
-    const res = await callJson<DrawResponse>(ctx.socket, 'POST', boardPath(ctx, 'draw'), { elements });
+    const mermaid = str(ctx.args, 'mermaid');
+    const body = mermaid
+      ? { mermaid: await readMermaid(ctx, mermaid) }
+      : { elements: await resolveImages(ctx, validateDraw(await readInput(ctx))) };
+    const res = await callJson<DrawResponse>(ctx.socket, 'POST', boardPath(ctx, 'draw'), body);
     await followBoard(ctx);
     show(ctx, res, drawn);
   },

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ARROW_GAP } from '../board/geometry';
 import { PALETTE } from '../board/palette';
 import type { Skeleton } from '../protocol';
-import { drawElements, randomId, removeElements, updateElements } from './ops';
+import { drawDiagram, drawElements, randomId, removeElements, updateElements } from './ops';
 
 type El = ExcalidrawElement;
 type Fields = Record<string, any>;
@@ -156,6 +156,44 @@ describe('drawElements', () => {
     const { response } = draw([rect('a'), rect('b', 600)], [{ type: 'arrow', id: 'link', start: { id: 'a' }, end: { id: 'b' }, label: 'ok' }]);
 
     expect(response.warnings).toBeUndefined();
+  });
+});
+
+describe('drawDiagram', () => {
+  const skeletons = [
+    { id: 'A', type: 'rectangle', x: 300, y: 500, width: 120, height: 60, groupIds: ['g'], label: { text: 'Start' } },
+    { id: 'D', type: 'diamond', x: 300, y: 640, width: 120, height: 120, strokeColor: '#ff0000', label: { text: 'Ok?' } },
+    { type: 'arrow', x: 360, y: 560, width: 0, height: 80, points: [[0, 0], [0, 80]], start: { id: 'A' }, end: { id: 'D' } },
+  ];
+  const diagram = (files: Fields[] = []) => ({ skeletons, files }) as never;
+
+  it('puts a diagram at the origin of an empty board, as one batch of Claude elements', () => {
+    const { next, response } = drawDiagram([], diagram(), 'batch', 42);
+    expect(find(next, 'A')).toMatchObject({ x: 0, y: 0, roughness: 0, strokeColor: PALETTE.violet.stroke, groupIds: ['g-batch'], index: null });
+    expect(find(next, 'A').customData).toEqual({ by: 'claude', batchId: 'batch', createdAt: 42 });
+    expect(find(next, 'D')).toMatchObject({ x: 0, y: 140, strokeColor: '#ff0000' });
+    expect(response.ids).toHaveLength(3);
+    expect(response.elements?.[0]).toMatchObject({ id: 'A', type: 'rectangle', label: 'Start', by: 'claude' });
+    expect(response.warnings).toBeUndefined();
+  });
+
+  it('gives arrows the triangle head Claude draws with', () => {
+    const { next } = drawDiagram([], diagram(), 'batch');
+    expect(next.find((e) => e.type === 'arrow')).toMatchObject({ endArrowhead: 'triangle' });
+  });
+
+  it('places a diagram below what the board holds, on the grid', () => {
+    const { next } = drawDiagram([rect('r', 40, 10, 100, 55)], diagram(), 'batch');
+    expect(find(next, 'A')).toMatchObject({ x: 40, y: 160 });
+    expect(find(next, 'r')).toMatchObject({ x: 40, y: 10 });
+  });
+
+  it('warns when the diagram arrived as a picture', () => {
+    const picture = { skeletons: [{ type: 'image', x: 0, y: 0, width: 300, height: 200, fileId: 'f1' }], files: [{ id: 'f1', dataURL: 'data:image/svg+xml;base64,AA==', mimeType: 'image/svg+xml' }] };
+    const { response, files } = drawDiagram([], picture as never, 'batch');
+    expect(response.ids).toHaveLength(1);
+    expect(response.warnings?.[0]).toContain('one picture');
+    expect(files).toHaveLength(1);
   });
 });
 

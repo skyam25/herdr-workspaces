@@ -9,8 +9,9 @@ import type { DeleteRequest, DrawRequest, DrawResponse, MutateResponse, ReadResp
 import type { Region } from '../server/contract';
 import { ARROW_GAP, boxOf, pad, union, type Box, type Shaped } from '../board/geometry';
 import { TEXT_COLOR, TEXT_FONT, swatch } from '../board/palette';
-import { endOf, linearGeometry, planDraw, type EndRef, type ExSkeleton, type PlannedFile } from '../board/skeleton';
-import { metaOf, readScene, summarize, type SceneElement } from '../board/summary';
+import { CLAUDE_ARROWHEAD, CLAUDE_ROUGHNESS, endOf, linearGeometry, planDraw, type EndRef, type ExSkeleton, type PlannedFile } from '../board/skeleton';
+import { isLabel, metaOf, readScene, summarize, type SceneElement } from '../board/summary';
+import type { Diagram } from './mermaid';
 
 type El = ExcalidrawElement;
 /** A fresh element from conversion, safe to edit before it joins the scene. */
@@ -184,6 +185,78 @@ export function drawElements(
   const summaries = plan.ids.map((id) => summarize(sceneById.get(id)!, sceneById));
   const response: DrawResponse = { ids: plan.ids, batchId, elements: summaries, ...(warnings.length ? { warnings } : {}) };
   return { next, response, files: plan.files };
+}
+
+// ── draw a diagram ───────────────────────────────────────────────────────
+
+/** Room between what the board holds and a diagram placed below it. */
+const DIAGRAM_GAP = 80;
+const GRID = 20;
+
+const PICTURE_WARNING =
+  'Mermaid drew this kind of diagram as one picture, so its parts cannot be changed. A flowchart or a sequence diagram becomes shapes.';
+
+/** A diamond gives its label half its width, so the label is set smaller to stay on whole words. */
+const DIAMOND_FONT_SIZE = 16;
+
+/** Gives a converted skeleton Claude's line and label style. Colours the diagram sets itself stay. */
+function inClaudeStyle(skel: ExSkeleton): ExSkeleton {
+  const label = skel.label as Record<string, unknown> | undefined;
+  const text = skel.type === 'text';
+  return {
+    ...skel,
+    id: skel.id ?? randomId(),
+    roughness: skel.roughness ?? CLAUDE_ROUGHNESS,
+    strokeColor: skel.strokeColor ?? (text ? TEXT_COLOR : swatch(undefined).stroke),
+    ...(text ? { fontFamily: TEXT_FONT } : {}),
+    ...(skel.type === 'arrow' && (skel.endArrowhead ?? 'arrow') === 'arrow' ? { endArrowhead: CLAUDE_ARROWHEAD } : {}),
+    ...(label
+      ? { label: { ...label, strokeColor: label.strokeColor ?? TEXT_COLOR, fontFamily: TEXT_FONT, ...(skel.type === 'diamond' ? { fontSize: DIAMOND_FONT_SIZE } : {}) } }
+      : {}),
+  };
+}
+
+/**
+ * Adds a laid-out diagram as one batch. It keeps the layout the converter chose,
+ * and sits at the origin of an empty board or below everything on a used one.
+ */
+export function drawDiagram(
+  elements: readonly El[],
+  diagram: Diagram,
+  batchId: string,
+  now = Date.now(),
+): { next: El[]; response: DrawResponse; files: PlannedFile[] } {
+  const liveEls = live(elements);
+  const taken = new Set(elements.map((e) => e.id));
+  const skeletons = diagram.skeletons.map(inClaudeStyle);
+
+  // A node keeps its Mermaid id, unless the board already holds an element of that name.
+  const drafts = convert(skeletons, skeletons.some((s) => taken.has(s.id)));
+
+  const box = union(drafts.map((d) => boxOf(d as Shaped)));
+  const scene = union(liveEls.map((e) => boxOf(e as unknown as Shaped)));
+  const empty = liveEls.length === 0;
+  const dx = (empty ? 0 : scene.x) - box.x;
+  const dy = (empty ? 0 : Math.ceil((scene.y + scene.height + DIAGRAM_GAP) / GRID) * GRID) - box.y;
+  for (const d of drafts) {
+    d.x += dx;
+    d.y += dy;
+    d.customData = { ...(d.customData ?? {}), by: 'claude', batchId, createdAt: now };
+    // Two drawings of one diagram must not share a group.
+    if (d.groupIds?.length) d.groupIds = d.groupIds.map((group: string) => `${group}-${batchId}`);
+    d.index = null;
+  }
+
+  const next = [...elements, ...(drafts as unknown as El[])];
+  const sceneById = new Map(asScene(live(next)).map((e) => [e.id, e]));
+  const listed = drafts.filter((d) => !isLabel(d as unknown as SceneElement, sceneById));
+  const response: DrawResponse = {
+    ids: listed.map((d) => d.id),
+    batchId,
+    elements: listed.map((d) => summarize(sceneById.get(d.id)!, sceneById)),
+    ...(diagram.files.length ? { warnings: [PICTURE_WARNING] } : {}),
+  };
+  return { next, response, files: diagram.files };
 }
 
 const boxOfEl = (e: El) => boxOf(e as unknown as Shaped);

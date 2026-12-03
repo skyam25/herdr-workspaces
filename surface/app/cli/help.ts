@@ -106,8 +106,8 @@ Ops target ids (s1, p3, S2). apply reads the version first and retries once when
       example: c('png --region 0,0,600,400 --out .feedback/scratch/crop.png'),
     },
     draw: {
-      usage: c('draw [--board <name>] [--file f.json] [--json]'),
-      about: 'Adds elements. Reads {"elements":[...]} or a bare array from --file or stdin. One call is one undo step. An image element takes "file", a png, jpeg, gif or webp path, and keeps its proportions when you give only a width or height. Prints one line per new element as read does. Warnings name arrows whose label hides them, boxes that grew over a neighbour, and frames that grew over another frame. Run from Claude Code with --board, it files the board under that session and shows it, unless the panel shows another session.',
+      usage: c('draw [--board <name>] [--file f.json | --mermaid f.mmd] [--json]'),
+      about: 'Adds elements. Reads {"elements":[...]} or a bare array from --file or stdin. --mermaid draws a Mermaid diagram from a file, or from the first mermaid block of a Markdown file, and lays it out below what the board holds. A flowchart or a sequence diagram becomes shapes, and any other kind becomes one picture. One call is one undo step. An image element takes "file", a png, jpeg, gif or webp path, and keeps its proportions when you give only a width or height. Prints one line per new element as read does. Warnings name arrows whose label hides them, boxes that grew over a neighbour, and frames that grew over another frame. Run from Claude Code with --board, it files the board under that session and shows it, unless the panel shows another session.',
       example: drawExample(cli),
     },
     snap: {

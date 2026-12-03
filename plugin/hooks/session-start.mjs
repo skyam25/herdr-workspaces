@@ -35,6 +35,13 @@ const PASTE = [
   "When they ask for changes, edit the same file, because the open note reloads it.",
 ].join(" ");
 
+// Claude Code offers its own artifact for anything visual, so the diagram rule names the sketch first.
+const DIAGRAM = [
+  "When the person asks for a diagram, a flowchart, a system or architecture diagram, or a drawing on a whiteboard or canvas, load the herdr-workspaces:sketch-board skill and draw it on a Herdr sketch.",
+  "Write a flowchart or a sequence diagram as a Mermaid file, and `hws surface cli --type board -- draw --mermaid FILE` lays it out as shapes the person can move and mark up.",
+  "Never publish it as a Claude artifact or a web page unless the person names one, and never put Mermaid in a note, because a note shows it as code.",
+].join(" ");
+
 const DECLARE = [
   "Run `hws output add --title T --path P --status drafting` as you start it, and run it again with `--status ready` when it is done.",
   "Use `--url U` in place of `--path` for a web document.",
@@ -284,6 +291,7 @@ async function main() {
     line && herdr && REVIEW,
     herdr && NOTE_EDITOR,
     herdr && PASTE,
+    herdr && DIAGRAM,
     herdr && outputs,
     herdr && ASK,
     herdr && process.env.HWS_ON_PATH !== "1" && HWS_PATH,

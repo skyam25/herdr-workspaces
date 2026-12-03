@@ -35,7 +35,7 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 
 | Source | When | Says |
 |---|---|---|
-| Session-start hook | Every Claude session in a Herdr terminal | The workspace, where files land, how fresh the note is, its own terminal address and how to reach another, the task list when the workspace has Tasks, and how to review, write notes, declare outputs and ask questions. In a kept workspace it also carries the current note's text and the decisions logged since, and says that a requested document is a file in the artifacts place, where a decision is logged and how to recall an earlier session |
+| Session-start hook | Every Claude session in a Herdr terminal | The workspace, where files land, how fresh the note is, its own terminal address and how to reach another, the task list when the workspace has Tasks, and how to review, write notes, draw a diagram on a sketch, declare outputs and ask questions. In a kept workspace it also carries the current note's text and the decisions logged since, and says that a requested document is a file in the artifacts place, where a decision is logged and how to recall an earlier session |
 | `herdr-workspace` skill | The person mentions a workspace, tasks, a surface or review | Full command reference |
 | Feature skills | On matching requests | `sketch-board`, `wireframe`, `outline-first`, `behavior-review`, `feedback-items`, `tidy`, `orchestrate` |
 | Delivered prompts | Each Done | What the person did and the `hws` command to run next |
@@ -55,6 +55,7 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 | Declare a deliverable | `hws output add --title T --path P --status drafting\|ready`. A kept workspace also tracks it as an artifact |
 | Log a decision the person confirms | `hws decision add --title X --why Y` |
 | Recall an earlier session | `hws session search WORDS`, then `hws session read SESSION --turns N` |
+| Draw a diagram the person asks for | A Mermaid file on a sketch, with `hws surface cli --type board -- draw --mermaid FILE`. Never a Claude artifact, and never Mermaid in a note |
 | Draw on or read a sketch | `hws surface cli --type board -- draw\|read\|png\|snap ...` |
 | Outline before writing | `hws outline new`, `hws review X.outline.md`, `hws surface cli --type page -- outline ...` |
 | Feedback items and behavior rules | `hws surface cli --type page -- feedback\|behavior ...` |
