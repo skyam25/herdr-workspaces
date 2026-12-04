@@ -150,27 +150,29 @@ Pixel streams frames through the terminal. Herdr shows a full-window board at 1-
 - [ ] Revisit a board inside the pane if Herdr ships a browser mod that can load a local app. Patching Herdr is ruled out.
 - [ ] Add the host address to the manifest through `hws`.
 
-Until then a pane's page holds still, through `surface/still.cjs`. Herdr 0.1.15 takes image bytes inline only, so Pixel resends the whole pane for each change.
+Until then a pane's page holds still, through `surface/still.cjs`. Herdr takes image bytes inline only, so a change that repaints the whole pane resends all of it.
 
-Measured on 2026-11-12 in a separate Herdr 0.1.15 window of 1994 by 1211 points, with Pixel 0.2.10 and a page that draws its frame number.
+Measured on 2026-12-04 in a separate Herdr 0.1.20 window of 1994 by 1211 points, with a page that draws its frame number as a barcode 30 times a second. `herdr-app shot` ran about 20 times a second, so 20 a second means the pane kept up with every shot.
 
-| Case | Frames Herdr showed | Blank shots |
+| Case | Pixel 0.2.10 | Pixel 0.3.17 |
 |---|---|---|
-| Whole frames, half-width and full-tab pane | 5 a second | 0 of 130 |
-| Pixel's recorded frames replayed at 10 a second | 10 a second | 4 of 136 |
-| The same at 20 a second | 9 a second | 68 of 138 |
-| `TERMINAL_BROWSER_PRESENT=patched`, one line changing | 27 a second or more | 0 of 135 |
+| Small region changing, full frames | 4.9 a second, 23 of 199 blank | 4.9 a second, 13 of 188 blank |
+| Small region changing, `patched` | 21 a second, 0 blank | 19 a second, 0 blank |
+| Page scrolling, full frames | 4.6 a second, 7 of 179 blank | 4.6 a second, 7 of 178 blank |
+| Page scrolling, `patched` | 4.8 a second, 12 of 188 torn | 20 a second, 0 blank |
+| Whole page repainting, `patched` | | 5 a second, 0 blank |
 
-- Pixel holds inline frames to 3 MB a second, which is 5 frames of about 650 KB. The limit is a constant in Pixel and Herdr starts to blank at twice that rate, so nothing here can raise it.
-- With `patched`, Herdr 0.1.15 draws typed characters about half a cell too high. #500 still blocks it.
-- `PIXEL_RENDER_SCALE=1` sends the same pixel count and more bytes, so it does not help.
-- Pixel 0.2.16 has the same 3 MB limit and the same presenter choice as 0.2.10.
-- A window draws at full speed, so `hws surface pop` moves any surface between a pane and a window. A separate Herdr 0.1.15 window ran the real `hws` on a page and a note, from pane to window and back, and the note kept its text.
+- Herdr 0.1.19 fixed #500. Patches and typed text land on the same pixels as a full frame.
+- Pixel 0.3 moves scrolled content in place with a placement offset, in place of sending it again. Pixel 0.2.10 can't, so it only gains for small changes.
+- A whole-pane repaint still shows about 5 frames a second under #498. Boards stay in a window.
+- Pixel holds inline frames to about 3 MB a second, and `PIXEL_RENDER_SCALE=1` does not help.
+- A window draws at full speed, so `hws surface pop` moves any surface between a pane and a window.
 
 - [x] Stop the caret blink, transitions and hover sweeps in a pane. In the pty an idle note went from 2 whole-pane resends a second to none.
 - [ ] Open a note and a page in the real window and confirm an idle pane no longer flickers. Only the pty has shown it.
 - [x] Draw the page at 30 frames a second in a pane, through `PIXEL_FPS` in `surface/run.sh`. Pixel's CPU use fell from 54% of a core to 28% while a page scrolled, and the pane showed the same 5 frames a second.
-- [ ] Set `TERMINAL_BROWSER_PRESENT=patched` in `surface/run.sh` once Herdr fixes [#500](https://github.com/herdrdev/herdr-app/issues/500). Pixel then sends only the changed region, which cut typing from 2.4 MB/s to 0.01 MB/s in the pty. Herdr drops the pixel offset the patches are placed with, so they land up to a cell off today.
+- [x] Set `TERMINAL_BROWSER_PRESENT=patched` in `surface/run.sh`, with Pixel 0.3.17 and Herdr 0.1.19 or newer. Typing and scrolling in a pane went from 5 frames a second to 20 or more.
+- [ ] Type in a note and scroll a page in a pane in the real window, and decide whether notes open in a pane again.
 - [ ] Watch Herdr [#704](https://github.com/herdrdev/herdr-app/pull/704). It holds images through an update and takes frames in shared memory, and Pixel uses both with no change here. [#508](https://github.com/herdrdev/herdr-app/pull/508), which held the old image during an update, closed unmerged on 2026-11-12.
 
 ### 10. Test the new UI homes by hand

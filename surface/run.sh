@@ -30,6 +30,10 @@ unset ELECTRON_RUN_AS_NODE COMPANION_TEST
 # A pane shows about 5 whole frames a second, so the page draws at 30 and not at the display's rate.
 export PIXEL_FPS="${PIXEL_FPS:-30}"
 
+# Pixel sends only the changed region and moves scrolled content in place.
+# Herdr 0.1.19 places these patches correctly, and a pane then keeps up with typing and scrolling.
+export TERMINAL_BROWSER_PRESENT="${TERMINAL_BROWSER_PRESENT:-patched}"
+
 # The pane header shows the terminal's title, which is its address until something sets it.
 # A control character would end the sequence early, so tr drops them.
 title="$(printf '%s' "${HWS_SURFACE_TITLE:-}" | tr -d '\000-\037\177')"

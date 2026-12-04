@@ -824,6 +824,7 @@ Herdr resends a pane's whole image for each change to the page, so a surface in 
 | A hover reaches the page after the pointer rests for 90 ms. A press, a drag and a wheel turn arrive at once | Every page |
 | The note footer's Board chip and Open board are hidden, because a surface has no boards of its own | Notes |
 | The page draws at most 30 times a second, set by `PIXEL_FPS` in `surface/run.sh` | Every page |
+| Pixel sends only the changed region and moves scrolled content in place, set by `TERMINAL_BROWSER_PRESENT=patched` in `surface/run.sh` | Every page |
 
 ## Own window
 
