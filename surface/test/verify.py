@@ -19,7 +19,7 @@ EVIDENCE = os.path.join(SURFACE, 'evidence')
 os.makedirs(EVIDENCE, exist_ok=True)
 DONE = (2296, 1760)
 OPEN_TERMINAL = (2085, 1760)
-POP_OUT = (1695, 1756)
+POP_OUT = (110, 1750)
 CMD_ENTER = b'\x1b[13;9u'
 results = {}
 
