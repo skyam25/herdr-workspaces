@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { HOVER_SETTLE_MS, SOLID_CARET, NO_TRANSITIONS, REDUCED_MOTION, holdStill, reduceMotion, settleHover } = require('../../surface/still.cjs');
@@ -157,4 +159,14 @@ test('reduced motion joins the features a page is already told about', () => {
   assert.deepEqual(reduceMotion(), { features: [REDUCED_MOTION] });
   assert.deepEqual(reduceMotion({ media: 'screen', features: [scheme] }), { media: 'screen', features: [scheme, REDUCED_MOTION] });
   assert.deepEqual(reduceMotion({ features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }), { features: [REDUCED_MOTION] });
+});
+
+test('a pane disables the global macOS native scroll helper by default so panes cannot cross-scroll', () => {
+  const runSh = readFileSync(fileURLToPath(new URL('../../surface/run.sh', import.meta.url)), 'utf8');
+  const hostCjs = readFileSync(fileURLToPath(new URL('../../surface/host.cjs', import.meta.url)), 'utf8');
+
+  assert.match(runSh, /^export NATIVE_SCROLL_HELPER="\$\{NATIVE_SCROLL_HELPER:-\/dev\/null\}"$/m);
+  const disableAt = hostCjs.indexOf("process.env.NATIVE_SCROLL_HELPER = '/dev/null'");
+  const requirePixelAt = hostCjs.indexOf("require('@zenbu-labs/pixel')");
+  assert.ok(disableAt > 0 && requirePixelAt > disableAt, 'host.cjs should disable NATIVE_SCROLL_HELPER before requiring @zenbu-labs/pixel');
 });

@@ -34,6 +34,11 @@ export PIXEL_FPS="${PIXEL_FPS:-30}"
 # Herdr 0.1.19 places these patches correctly, and a pane then keeps up with typing and scrolling.
 export TERMINAL_BROWSER_PRESENT="${TERMINAL_BROWSER_PRESENT:-patched}"
 
+# Pixel's macOS scroll helper watches scroll events globally and keeps a pane rect that goes stale
+# after splits, resizes or tab switches, so scrolling one surface pane can scroll another.
+# Disabling it keeps scrolling on each pane's own terminal wheel events.
+export NATIVE_SCROLL_HELPER="${NATIVE_SCROLL_HELPER:-/dev/null}"
+
 # The pane header shows the terminal's title, which is its address until something sets it.
 # A control character would end the sequence early, so tr drops them.
 title="$(printf '%s' "${HWS_SURFACE_TITLE:-}" | tr -d '\000-\037\177')"

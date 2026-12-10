@@ -825,6 +825,7 @@ Herdr resends a pane's whole image for each change to the page, so a surface in 
 | The note footer's Board chip and Open board are hidden, because a surface has no boards of its own | Notes |
 | The page draws at most 30 times a second, set by `PIXEL_FPS` in `surface/run.sh` | Every page |
 | Pixel sends only the changed region and moves scrolled content in place, set by `TERMINAL_BROWSER_PRESENT=patched` in `surface/run.sh` | Every page |
+| Pixel's macOS global scroll helper is disabled via `NATIVE_SCROLL_HELPER=/dev/null` in `surface/run.sh` and `surface/host.cjs`, so each pane takes only its own terminal wheel events and two panes cannot cross-scroll | Every page |
 
 ## Own window
 
