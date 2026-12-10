@@ -79,6 +79,8 @@ function emulateInFrames(contents) {
 }
 
 function adoptPanelWindow(options) {
+  // Keep scrolling on each pane's own terminal wheel events (see surface/run.sh).
+  if (!process.env.NATIVE_SCROLL_HELPER) process.env.NATIVE_SCROLL_HELPER = '/dev/null';
   const { createRoot } = require('@zenbu-labs/pixel');
   settleHover(require(path.join(__dirname, 'node_modules/@zenbu-labs/pixel/dist/web/input.js')).PageInput);
   const root = createRoot({
