@@ -5,6 +5,9 @@
     "version": "0.1.13"
   },
   "type": "row",
+  "link_handlers": [
+    "hws-view"
+  ],
   "titlebar": "none",
   "traffic_lights": [
     12,

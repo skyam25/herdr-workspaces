@@ -7,7 +7,7 @@ import { listManifests, writeJsonAtomic } from '../manifest.js';
 import { surfaceDataDir } from '../paths.js';
 import { ANSWERS_FILE, MAX_QUESTIONS, QUESTIONS_FILE, mergeRound, parseQuestionsText, readRound } from '../questions.js';
 import { requireCallingTerminal } from '../resolve.js';
-import { dropSurface, endHost, openSurface } from './surface.js';
+import { dropSurface, endHost, opensInWindow, openSurface, surfaceRecipient } from './surface.js';
 
 const DEFAULT_TITLE = 'Questions';
 
@@ -53,19 +53,20 @@ function askText(asked, kept, dropped, windowed) {
   return `Asked ${plural(asked, 'question', 'questions')} ${where}.${keptLine}${droppedLine} End the turn now. The answers arrive as your next prompt.`;
 }
 
-// Opens a round of questions beside the agent. Done sends the answers to it as one prompt.
+// Opens a round of questions for the agent. Done sends the answers to it as one prompt.
 // A round that fails to open puts the earlier round's questions and answers back.
 export async function ask(flags) {
   const asked = readAsked(flags);
   const terminal = requireCallingTerminal(flags);
 
+  const windowed = opensInWindow(flags);
+  if (!surfaceRecipient(terminal)) throw new HwsError(`No active agent could be verified in ${terminal}. Start an agent and try again.`);
   const { rounds, held, heldDir } = await endEarlierRounds(terminal);
   const round = mergeRound(held, asked);
-  const place = flags.window ? { window: true } : { 'in-pane': true };
   const title = flags.title?.trim() || DEFAULT_TITLE;
   let surface;
   try {
-    ({ data: surface } = await openSurface({ type: 'questions', title, terminal, ...place }, { prepare: (dataDir) => writeRound(dataDir, round) }));
+    ({ data: surface } = await openSurface({ type: 'questions', title, terminal, 'in-pane': !windowed }, { requireAgent: true, prepare: (dataDir) => writeRound(dataDir, round) }));
   } catch (error) {
     if (heldDir) writeRound(heldDir, held);
     throw error;
@@ -74,5 +75,5 @@ export async function ask(flags) {
     if (earlier.surface.id !== surface.id || earlier.manifest.id !== surface.workspace) dropSurface(earlier.manifest, earlier.surface);
   }
   const kept = round.questions.length - asked.length;
-  return { data: { ...surface, asked: asked.length, kept, dropped: round.dropped }, text: askText(asked.length, kept, round.dropped, Boolean(flags.window)) };
+  return { data: { ...surface, asked: asked.length, kept, dropped: round.dropped }, text: askText(asked.length, kept, round.dropped, windowed) };
 }

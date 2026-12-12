@@ -11,7 +11,7 @@ Call `hws` by name. Use `~/.local/bin/hws` only when session start says `hws` is
 
 | Command | Does |
 |---|---|
-| `hws review <prototype.html>` | Opens the prototype beside this terminal, with its Behavior tab |
+| `hws review <prototype.html>` | Opens the prototype in a review window, with its Behavior tab |
 | `hws surface cli --type page -- behavior show <prototype.html> --json` | Reads the rules. A missing file returns an empty document with `version: "missing"` |
 | `hws surface cli --type page -- behavior update <prototype.html> --file <patch.json> --json` | Applies a version-checked patch |
 | `hws surface cli --type page -- behavior export <prototype.html> --out acceptance.md` | Writes acceptance criteria for a handoff |

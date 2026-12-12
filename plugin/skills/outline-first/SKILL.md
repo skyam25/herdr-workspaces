@@ -16,7 +16,7 @@ Change an outline only through these commands. Never edit a `.outline.md` file d
 | Command | Does |
 |---|---|
 | `hws outline new "<title>" [--target <path>] [--path <x.outline.md>]` | Makes the file and prints its path first |
-| `hws review <x.outline.md>` | Opens the outline in the outline view beside this terminal |
+| `hws review <x.outline.md>` | Opens the outline in an outline window tied to this terminal |
 | `hws surface cli --type page -- outline list` | Outlines in the project, with counts |
 | `hws surface cli --type page -- outline show <path> [--json]` | The outline and its ids |
 | `hws surface cli --type page -- outline apply <path> --ops .feedback/outline-ops.json` | Applies ops. Prints the ids it added |
@@ -53,7 +53,7 @@ The other ops are `setMeta` (title, target, kind), `setIntent` (`lines` of `{key
 When the user asks to outline first:
 
 1. Run `hws outline new "<title>"`, with `--target` when the path is known. It prints the outline's path.
-2. Run `hws review <path>` so the outline opens beside this terminal.
+2. Run `hws review <path>` so the outline opens in its own window.
 3. Seed it in one apply. Add the intent (Reader, Goal, Message, Guide), sections with substantive points, and the sources you know. For a page, set `kind` to `page` with `setMeta` in the same batch.
    - Include external sources beside project files. A Slack thread, Google Doc, ticket or web page you read or the user named goes in with its URL as `ref`.
    - Give every source a `ref` when one exists, because the user opens sources from the outline by their ref.

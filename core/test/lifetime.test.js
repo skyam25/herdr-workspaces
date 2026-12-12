@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { liveFixtures, sandbox } from './helpers.js';
+import { liveFixtures, agentSandbox as sandbox } from './helpers.js';
 
 const { space, tab, terminal } = liveFixtures;
 const DAY_MS = 24 * 60 * 60 * 1000;

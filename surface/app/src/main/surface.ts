@@ -268,6 +268,8 @@ export function bundleSignature(dir: string): string {
 }
 
 export interface SurfaceDeps {
+  /** Herdr environment of the client that opened this window. */
+  env?: NodeJS.ProcessEnv;
   socket: string;
   push: (state: SurfaceState) => void;
   copy: (text: string) => void;
@@ -326,6 +328,8 @@ export class SurfaceHost {
       title: cfg.title,
       sessionId: this.sessionId,
       standalone: !cfg.terminal,
+      ...((cfg.type === 'note' || cfg.type === 'page') && isAbsolute(cfg.file) && /\.(md|markdown|mdx)$/i.test(cfg.file) ? { markdown: true } : {}),
+      ...(cfg.terminal ? { terminal: cfg.terminal } : {}),
       ...(cfg.owner ? { owner: cfg.owner } : {}),
       shown: cfg.shown,
       ...(cfg.web ? { web: true } : {}),
@@ -391,7 +395,17 @@ export class SurfaceHost {
   want(action: SurfaceAction): void {
     if (action === 'owner') void this.focusOwner();
     else if (action === 'pop') void this.pop();
+    else if (action === 'switch-mode') void this.switchMode();
     else this.action = action;
+  }
+
+  private async switchMode(): Promise<void> {
+    if (!this.state.markdown || this.state.busy || this.state.delivered || this.cfg.web) return;
+    const type = this.state.type === 'note' ? 'page' : 'note';
+    await this.flushThen(['surface', 'mode', '--id', this.cfg.id, '--to', type, '--json'], 'Could not switch modes', () => {
+      this.signature = undefined;
+      return { type, artifact: undefined, notice: { text: type === 'page' ? 'Review will file your feedback.' : 'Note will file the edited text.' } };
+    });
   }
 
   /**
@@ -571,7 +585,7 @@ export class SurfaceHost {
 
   /** Runs `hws` in its own process group, because closing this pane hangs up everything else in it. */
   private hws(args: string[]): Promise<HwsResult> {
-    const env = { ...process.env };
+    const env = { ...(this.deps.env ?? process.env) };
     if (env.HWS_OUTER_XDG_STATE_HOME) env.XDG_STATE_HOME = env.HWS_OUTER_XDG_STATE_HOME;
     else delete env.XDG_STATE_HOME;
     return runHws(this.cfg.hws, args, { detached: true, env });

@@ -6,7 +6,8 @@
 // A real window shows for a few seconds at a time. Exits nonzero when a check fails.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,7 +37,7 @@ async function until(test, timeoutMs, what) {
 }
 
 /** Starts one window host. A fresh start clears the surface's folder, and a reopen keeps it. */
-function startWindow({ id, type, file = '', folder, port, fresh = true }) {
+function startWindow({ id, type, file = '', folder, port, fresh = true, group }) {
   const root = join(ROOT, id);
   if (fresh) rmSync(root, { recursive: true, force: true });
   mkdirSync(join(root, 'data'), { recursive: true });
@@ -53,7 +54,7 @@ function startWindow({ id, type, file = '', folder, port, fresh = true }) {
     HWS_SURFACE_TYPE: type,
     HWS_SURFACE_TITLE: 'demo',
     HWS_SURFACE_FILE: file,
-    HWS_SURFACE_OWNER: 'verify / t1',
+    HWS_SURFACE_OWNER: `verify / ${id}`,
     HWS_FOLDER: folder ?? root,
     COMPANION_SOCKET: `/tmp/hws-win-${id}.sock`,
     COMPANION_DATA_DIR: join(root, 'data'),
@@ -64,6 +65,13 @@ function startWindow({ id, type, file = '', folder, port, fresh = true }) {
     FAKE_HWS_CLOSE: '0',
   });
   rmSync(env.COMPANION_SOCKET, { force: true });
+  if (group) {
+    const log = join(root, 'hws/hws.log');
+    const client = createConnection(group);
+    client.on('connect', () => client.write(JSON.stringify(env) + '\n'));
+    client.on('data', (chunk) => console.error(chunk.toString()));
+    return { root, data: join(root, 'data'), client, port, log: () => (existsSync(log) ? readFileSync(log, 'utf8') : '') };
+  }
   const child = spawn(PIXEL, [`--remote-debugging-port=${port}`, join(SURFACE, 'host.cjs')], { env, stdio: ['ignore', 'ignore', 'pipe'] });
   let stderr = '';
   child.stderr.on('data', (chunk) => (stderr += chunk));
@@ -80,7 +88,7 @@ function startWindow({ id, type, file = '', folder, port, fresh = true }) {
 
 /** Ends the host and waits for it, so only one window shows at a time. */
 async function stopWindow(host) {
-  if (host.child.exitCode !== null) return;
+  if (host.child.exitCode !== null || host.child.signalCode !== null) return;
   const exited = new Promise((done) => host.child.once('exit', done));
   host.child.kill('SIGTERM');
   await Promise.race([exited, sleep(4000)]);
@@ -91,10 +99,10 @@ async function stopWindow(host) {
 }
 
 /** Opens a CDP session on the panel's page. */
-async function attach(host) {
+async function attach(host, exclude) {
   const page = await until(async () => {
     const list = await (await fetch(`http://127.0.0.1:${host.port}/json/list`)).json();
-    return list.find((target) => target.type === 'page' && target.url.includes('index.html'));
+    return list.find((target) => target.id !== exclude && target.type === 'page' && target.url.includes('index.html'));
   }, 30000, 'the panel page');
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   const waiting = new Map();
@@ -113,7 +121,7 @@ async function attach(host) {
     return new Promise((done) => waiting.set(id, done));
   };
   const evaluate = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.result?.value;
-  return { send, evaluate, close: () => socket.close() };
+  return { id: page.id, send, evaluate, close: () => socket.close() };
 }
 
 const drafts = (data) => {
@@ -144,7 +152,25 @@ async function pageScenario() {
     check(name, 'pop_in_shown', shown);
     const label = await page.evaluate(`document.querySelector('${POP_IN}')?.textContent`);
     check(name, 'pop_in_label', label === 'Pop in', label);
-    if (shown) await pressPopIn(name, host, page);
+    if (shown) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 420, height: 720, deviceScaleFactor: 1, mobile: false });
+      await until(() => page.evaluate(`!!document.querySelector('[data-testid="review-details-toggle"]')`), 5000, 'compact review');
+      check(name, 'compact_done_visible', await page.evaluate(`document.querySelector('[data-testid="surface-done"]').getBoundingClientRect().right <= innerWidth`));
+      check(name, 'compact_full_page', await page.evaluate(`document.querySelector('iframe').offsetWidth >= innerWidth - 2`));
+      // The synthetic click stays inside the test renderer. Let the overlay load first.
+      await sleep(400);
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await page.send('Input.dispatchMouseEvent', { type, x: 95, y: 145, button: 'left', clickCount: 1 });
+      }
+      const focused = await until(() => page.evaluate(`document.activeElement?.dataset.testid === 'review-text'`), 5000, 'pin editor').catch(() => false);
+      check(name, 'pin_focus', focused);
+      if (focused) {
+        await page.send('Input.insertText', { text: 'Shorten the heading.' });
+        check(name, 'pin_text', await page.evaluate(`document.querySelector('[data-testid="review-text"]').value === 'Shorten the heading.'`));
+      }
+      await page.send('Emulation.clearDeviceMetricsOverride');
+      await pressPopIn(name, host, page);
+    }
     const shot = await page.send('Page.captureScreenshot', { format: 'png' });
     if (shot.result?.data) writeFileSync(join(host.root, 'window.png'), Buffer.from(shot.result.data, 'base64'));
     page.close();
@@ -184,6 +210,30 @@ async function noteScenario() {
   }
 }
 
+async function markdownScenario() {
+  const name = 'wmarkdown';
+  const folder = join(ROOT, 'proj-markdown');
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, 'plan.md');
+  writeFileSync(file, '# Plan');
+  const host = startWindow({ id: name, type: 'note', file, folder, port: 9346 });
+  try {
+    const page = await attach(host);
+    const mode = '[data-testid="surface-mode"]';
+    await until(() => page.evaluate(`!!document.querySelector('${mode}') && !!document.querySelector('[contenteditable="true"]')`), 15000, 'Markdown editor');
+    await page.evaluate(`document.querySelector('[contenteditable="true"]').focus()`);
+    await page.send('Input.insertText', { text: NOTE_TEXT });
+    await page.evaluate(`document.querySelector('${mode}').click()`);
+    await until(() => page.evaluate(`document.querySelector('${mode}')?.textContent === 'Switch to Note'`), 5000, 'Review mode');
+    check(name, 'switched_without_delivery', host.log().includes('surface mode --id wmarkdown --to page') && !host.log().includes('surface done'));
+    check(name, 'draft_flushed', drafts(host.data).includes(NOTE_TEXT));
+    check(name, 'editor_kept', await page.evaluate(`document.querySelector('[contenteditable="true"]').innerText.includes(${JSON.stringify(NOTE_TEXT)})`));
+    page.close();
+  } finally {
+    await stopWindow(host);
+  }
+}
+
 async function moveScenario() {
   const name = 'wmove';
   const host = startWindow({ id: name, type: 'board', port: 9344 });
@@ -207,7 +257,44 @@ async function moveScenario() {
   }
 }
 
-for (const scenario of [pageScenario, noteScenario, moveScenario]) {
+// Two renderers in a single Electron process must address separate owners and drafts.
+async function groupScenario() {
+  const port = 9345;
+  const profile = mkdtempSync('/tmp/hws-group-profile-');
+  const group = join(profile, 'group.sock');
+  const env = { ...process.env, HWS_WINDOW_SOCKET: group, HWS_SURFACE_WINDOW: '1', HWS_SURFACE_ID: 'group',
+    COMPANION_SOCKET: join(ROOT, 'unused.sock'), COMPANION_DATA_DIR: profile };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(PIXEL, [`--remote-debugging-port=${port}`, join(SURFACE, 'host.cjs')], { env, stdio: ['ignore', 'ignore', 'inherit'] });
+  try {
+    await until(async () => existsSync(group) && (await fetch(`http://127.0.0.1:${port}/json/list`)).ok, 10000, 'window host');
+    const first = startWindow({ id: 'wfirst', type: 'note', port, group });
+    const a = await attach(first);
+    const owner = (page, id) => until(() => page.evaluate(`document.querySelector('[data-testid="surface-owner"]')?.textContent.includes('${id}')`), 10000, id);
+    check('group', 'first_owner', await owner(a, 'wfirst'));
+    const second = startWindow({ id: 'wsecond', type: 'note', port, group });
+    const b = await attach(second, a.id);
+    check('group', 'second_owner', await owner(b, 'wsecond'));
+    await a.evaluate(`document.querySelector('[contenteditable="true"]').focus()`);
+    await a.send('Input.insertText', { text: NOTE_TEXT });
+    await pressPopIn('wfirst', first, a);
+    check('group', 'private_drafts', drafts(first.data).includes(NOTE_TEXT) && !drafts(second.data).includes(NOTE_TEXT));
+    a.close();
+    first.client.write('close\n');
+    await until(async () => first.client.destroyed, 5000, 'first window to close');
+    await pressPopIn('wsecond', second, b);
+    check('group', 'surviving_owner', await owner(b, 'wsecond'));
+    b.close();
+    second.client.end();
+    await until(async () => child.exitCode !== null || child.signalCode !== null, 10000, 'group to quit after the last window');
+    check('group', 'quit_when_empty', child.exitCode === 0, child.signalCode || child.exitCode);
+  } finally {
+    await stopWindow({ child });
+    rmSync(profile, { recursive: true, force: true });
+  }
+}
+
+for (const scenario of [groupScenario, pageScenario, noteScenario, markdownScenario, moveScenario]) {
   try {
     await scenario();
   } catch (err) {

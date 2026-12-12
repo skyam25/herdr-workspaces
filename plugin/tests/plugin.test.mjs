@@ -373,7 +373,7 @@ describe("session-start hook", () => {
     homeStub();
     const context = contextOf(run(HOOK, { bundle: HERDR_APP }));
 
-    assert.ok(context.endsWith("To get the person's comments on a page or document you wrote, run `hws review FILE` with an .html or .md file, then end the turn. It opens beside this agent, and their comments arrive as your next prompt. Never open it with --standalone, because that pane has no agent to answer. When the person only wants to read or edit a Markdown file, open it in a note instead." + `\n\n${HERDR_TAIL}`));
+    assert.ok(context.endsWith("To get the person's comments on a page or document you wrote, run `hws review FILE` with an .html or .md file, then end the turn. It opens in a window tied to this agent, and their comments arrive as your next prompt. Never open it with --standalone, because that surface has no agent to answer. When the person only wants to read or edit a Markdown file, open it in a note instead." + `\n\n${HERDR_TAIL}`));
     assert.ok(!contextOf(run(HOOK)).includes("hws review"));
   });
 

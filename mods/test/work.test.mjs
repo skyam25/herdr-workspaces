@@ -1927,38 +1927,46 @@ test("Outputs groups by agent when more than one has outputs, newest agent first
   assert.equal(m.has("group-t1"), true);
 });
 
-test("a page output opens beside its agent with hws", async () => {
-  const H = world({ found: { t1: rec("s1", [decl("docs/plan.md", 1)]) } });
+test("a page output opens for its agent with hws", async () => {
+  const H = world({ found: { t1: rec("s1", [decl("docs/plan.html", 1)]) } });
   const m = await mount("hws-work", { view: "outputs" });
-  await m.click("output-t1-docs/plan.md");
-  assert.deepEqual(hwsCalls(H).at(-1).args, ["surface", "open", "--type", "page", "--file", "/w/s1/docs/plan.md", "--terminal", "t1", "--json"]);
+  await m.click("output-t1-docs/plan.html");
+  assert.deepEqual(hwsCalls(H).at(-1).args, ["surface", "open", "--type", "page", "--file", "/w/s1/docs/plan.html", "--terminal", "t1", "--json"]);
+});
+
+test("a window opened for another agent leaves the current tab selected", async () => {
+  const H = world({ agents: [agent("t1", "tb2")], found: { t1: rec("s1", [decl("hidden.html", 1)]) } });
+  H.hws["surface open"] = { pane: null, host: "t90" };
+  const m = await mount("hws-work", { view: "outputs" });
+  await m.click("output-t1-hidden.html");
+  assert.deepEqual(H.runs, []);
 });
 
 test("a page opened for an agent in another tab selects that tab and focuses the surface", async () => {
-  const H = world({ agents: [agent("t1", "tb2")], found: { t1: rec("s1", [decl("hidden.md", 1)]) } });
+  const H = world({ agents: [agent("t1", "tb2")], found: { t1: rec("s1", [decl("hidden.html", 1)]) } });
   H.hws["surface open"] = { pane: "page1" };
   const m = await mount("hws-work", { view: "outputs" });
-  await m.click("output-t1-hidden.md");
+  await m.click("output-t1-hidden.html");
   assert.deepEqual(H.runs, [{ name: "tab.select", args: { id: "tb2" } }, { name: "pane.focus", args: { pane: "page1" } }]);
 });
 
 test("a second click returns to the open surface instead of opening another", async () => {
-  const H = world({ found: { t1: rec("s1", [decl("again.md", 1)]) } });
+  const H = world({ found: { t1: rec("s1", [decl("again.html", 1)]) } });
   H.hws["surface open"] = { pane: "page2" };
   const m = await mount("hws-work", { view: "outputs" });
-  await m.click("output-t1-again.md");
+  await m.click("output-t1-again.html");
   H.panes.push({ pane: "page2", tab: "tb2" });
-  await m.click("output-t1-again.md");
-  assert.equal(hwsCalls(H).filter((c) => c.args[0] === "surface").length, 1);
+  await m.click("output-t1-again.html");
+  assert.equal(hwsCalls(H).filter((c) => c.args[0] === "surface").length, 2);
   assert.deepEqual(H.runs.slice(-2), [{ name: "tab.select", args: { id: "tb2" } }, { name: "pane.focus", args: { pane: "page2" } }]);
 });
 
 test("a closed surface opens again", async () => {
-  const H = world({ found: { t1: rec("s1", [decl("closed.md", 1)]) } });
+  const H = world({ found: { t1: rec("s1", [decl("closed.html", 1)]) } });
   H.hws["surface open"] = { pane: "page3" };
   const m = await mount("hws-work", { view: "outputs" });
-  await m.click("output-t1-closed.md");
-  await m.click("output-t1-closed.md");
+  await m.click("output-t1-closed.html");
+  await m.click("output-t1-closed.html");
   assert.equal(hwsCalls(H).filter((c) => c.args[0] === "surface").length, 2);
 });
 
@@ -1974,11 +1982,11 @@ test("a flipped agent's page opens beside its chat pane", async () => {
   assert.deepEqual(hwsCalls(H).at(-1).args, ["surface", "open", "--type", "page", "--file", "/w/s5/page.html", "--terminal", "t5", "--beside-pane", "chat1", "--space", "spc1", "--json"]);
 });
 
-test("anything other than a local page goes to macOS open", async () => {
+test("non-page local outputs open in Viewer, while URLs go to macOS open", async () => {
   const H = world({ found: { t1: rec("s1", [decl("data.csv", 2), decl("http://localhost:3000/a.html", 1)]) } });
   const m = await mount("hws-work", { view: "outputs" });
   await m.click("output-t1-data.csv");
-  assert.deepEqual(H.calls.at(-1), { command: "open", args: ["/w/s1/data.csv"] });
+  assert.deepEqual(hwsCalls(H).at(-1).args, ["view", "--terminal", "t1", "/w/s1/data.csv", "--json"]);
   await m.click("output-t1-http://localhost:3000/a.html");
   assert.deepEqual(H.calls.at(-1), { command: "open", args: ["http://localhost:3000/a.html"] });
   assert.equal(hwsCalls(H).filter((c) => c.args[0] === "surface").length, 0);
@@ -1986,7 +1994,7 @@ test("anything other than a local page goes to macOS open", async () => {
 
 test("an open failure shows in the panel", async () => {
   const H = world({ found: { t1: rec("s1", [decl("plan.md", 1)]) } });
-  H.hws["surface open"] = { fail: "terminal t1 is gone" };
+  H.hws["view /w/s1/plan.md"] = { fail: "terminal t1 is gone" };
   const m = await mount("hws-work", { view: "outputs" });
   await m.click("output-t1-plan.md");
   assert.match(m.text(), /terminal t1 is gone/);
@@ -2003,7 +2011,7 @@ test("outputActions offers review for pages, a note for Markdown and a copy for 
   const ids = (ref) => outputActions(ref).map((a) => a.label);
   assert.deepEqual(ids("docs/plan.md"), ["Review", "Open as note", "Copy path"]);
   assert.deepEqual(ids("page.HTML"), ["Review", "Copy path"]);
-  assert.deepEqual(ids("notes.markdown"), ["Open as note", "Copy path"]);
+  assert.deepEqual(ids("notes.markdown"), ["Review", "Open as note", "Copy path"]);
   assert.deepEqual(ids("deck.pdf"), ["Copy path"]);
   assert.deepEqual(ids("https://claude.ai/artifact/x"), ["Copy link"]);
 });
@@ -2032,9 +2040,11 @@ test("the ··· button shows a row's actions, and a second press or right-click
   assert.equal(m.has("actions-t1-plan.md"), true);
 });
 
-test("Review opens the page beside its agent, as a click on the row does", async () => {
+test("Markdown previews in Viewer and Review opens a page for its agent", async () => {
   const H = world({ found: { t1: rec("s1", [decl("plan.md", 1)]) } });
   const m = await mount("hws-work", { view: "outputs" });
+  await m.click("output-t1-plan.md");
+  assert.deepEqual(hwsCalls(H).at(-1).args, ["view", "--terminal", "t1", "/w/s1/plan.md", "--json"]);
   await m.click("more-t1-plan.md");
   await m.click("review-t1-plan.md");
   assert.deepEqual(hwsCalls(H).at(-1).args, ["surface", "open", "--type", "page", "--file", "/w/s1/plan.md", "--terminal", "t1", "--json"]);
@@ -2179,4 +2189,13 @@ test("a plain space shows why it has no Tasks and offers no controls", async () 
 
   assert.match(m.text(), /^Tasks \| Tasks only work inside a workspace/);
   for (const id of ["add", "add-several", "run-board", "board"]) assert.equal(m.has(id), false, id);
+});
+
+test("Outputs displays a review ownership conflict instead of silently changing recipients", async () => {
+  const H = world({ found: { t1: rec("s1", [decl("plan.md", 1)]) } });
+  H.hws["surface open"] = { warning: "This review belongs to t2." };
+  const m = await mount("hws-work", { view: "outputs" });
+  await m.click("more-t1-plan.md");
+  await m.click("review-t1-plan.md");
+  assert.match(m.text(), /belongs to t2/);
 });

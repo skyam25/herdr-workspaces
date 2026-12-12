@@ -13,6 +13,7 @@ import type { Updater } from './updater';
 
 export interface ControlsOptions {
   testMode: boolean;
+  ownsMenu?: boolean;
   state: StateFile;
   panel: Panel;
   server: Pick<CompanionServer, 'setTarget'>;
@@ -104,7 +105,7 @@ export function createControls(opts: ControlsOptions): Controls {
   let trayOpen: Menu | undefined;
   let trayUpdate = '';
   const buildMenus = () => {
-    Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(actions())));
+    if (opts.ownsMenu !== false) Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(actions())));
     if (!tray) return;
     const t = tray;
 

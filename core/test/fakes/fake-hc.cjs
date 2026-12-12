@@ -18,7 +18,7 @@ if (command === 'get') {
     state: 'live',
     exit_code: null,
     pid: 4242,
-    foreground: { name: 'zsh', argv: ['/bin/zsh', '-l'] },
+    foreground: state.agent ? { name: 'claude', argv: ['claude'], pid: 4321 } : { name: 'zsh', argv: ['/bin/zsh', '-l'] },
   };
   process.stdout.write(`${JSON.stringify({ ...standard, ...info })}\n`);
   process.exit(0);

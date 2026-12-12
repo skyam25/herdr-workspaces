@@ -18,23 +18,9 @@ import { decisionAdd, decisionList } from './commands/decision.js';
 import { sessionRead, sessionSearch } from './commands/session.js';
 import { tidyApply, tidyStart, tidyStatus, tidyStop } from './commands/tidy.js';
 import { boardAdd, boardOpen, spaceAdd, spaceMatch, spaceMove, spaceRemove } from './commands/spaces.js';
-import { surfaceDiscard, surfaceDone, surfaceFocus, surfaceList, surfaceMove, surfaceOpen, surfacePop, surfaceResume, surfaceCli, surfaceSave, surfaceSocket, surfaceTargets, unfiledList } from './commands/surface.js';
-import {
-  todoAdd,
-  todoArchive,
-  todoClaim,
-  todoEdit,
-  todoList,
-  todoMove,
-  todoNext,
-  todoNote,
-  todoReply,
-  todoSend,
-  todoCapture,
-  todoStart,
-  todoResume,
-  todoStatus,
-} from './commands/todo.js';
+import { surfaceDiscard, surfaceDone, surfaceFocus, surfaceList, surfaceMode, surfaceMove, surfaceOpen, surfacePop, surfaceResume, surfaceCli, surfaceSave, surfaceSocket, surfaceTargets, unfiledList } from './commands/surface.js';
+import { todoArchive, todoAdd, todoCapture, todoClaim, todoEdit, todoList, todoMove, todoNext, todoNote, todoReply, todoResume, todoSend, todoStart, todoStatus } from './commands/todo.js';
+import { view } from './commands/view.js';
 import { modelsSet, modelsShow } from './commands/models.js';
 import { HwsError, UsageError } from './errors.js';
 
@@ -91,6 +77,7 @@ const ROUTES = [
   { path: ['surface', 'resume'], run: surfaceResume, options: { id: text } },
   { path: ['surface', 'discard'], run: surfaceDiscard, options: { id: text } },
   { path: ['surface', 'save'], run: surfaceSave, options: { id: text, workspace: text, off: flag } },
+  { path: ['surface', 'mode'], run: surfaceMode, hidden: true, options: { id: text, to: text } },
   { path: ['surface', 'pop'], run: surfacePop, options: { id: text, to: text } },
   { path: ['surface', 'socket'], run: surfaceSocket, options: { terminal: text, title: text } },
   { path: ['surface', 'cli'], run: surfaceCli, options: { terminal: text, title: text, type: text } },
@@ -107,8 +94,9 @@ const ROUTES = [
   { path: ['artifact', 'add'], run: artifactAdd, options: { file: text, url: text, 'in-place': flag, title: text, workspace: text } },
   { path: ['artifact', 'scan'], run: artifactScan, options: { workspace: text } },
   { path: ['link'], run: link, options: {}, positionals: 1 },
-  { path: ['review'], run: review, options: { title: text, terminal: text, window: flag }, positionals: 1 },
-  { path: ['ask'], run: ask, options: { title: text, file: text, terminal: text, window: flag } },
+  { path: ['review'], run: review, options: { title: text, terminal: text, 'in-pane': flag, window: flag }, positionals: 1 },
+  { path: ['view'], run: view, options: { terminal: text, 'in-pane': flag, window: flag, raw: flag }, positionals: 'any' },
+  { path: ['ask'], run: ask, options: { title: text, file: text, terminal: text, 'in-pane': flag, window: flag } },
   { path: ['todo', 'list'], run: todoList, options: { archived: flag, reports: flag, space: text } },
   {
     path: ['todo', 'add'],

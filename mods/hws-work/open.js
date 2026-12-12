@@ -1,13 +1,10 @@
-// Opens outputs and agent sessions. A page opens beside its agent and other outputs open in macOS.
-// An output's row actions also open Markdown as a note.
+// Opens outputs and agent sessions. A page stays tied to its agent, local files open in Viewer,
+// and URLs open in the browser. An output's row actions also open Markdown as a note.
 
 import { checking, exec, home, panes, run, spaces, terminals, window } from "herdr";
 import { locateTerminal, opensAsPage, outputTarget, surfaceArgs } from "./data.js";
 
 let found = null;
-
-// Page surfaces this panel opened, keyed by agent and file.
-const pagePanes = new Map();
 
 async function runHws(args) {
   // hws prunes as it runs, so `herdr-app check` never starts it.
@@ -69,38 +66,33 @@ export function openSession(address) {
   else run("terminal.peek", { terminal: address });
 }
 
-function openedPane(r) {
-  try {
-    return JSON.parse(r.stdout).pane ?? null;
-  } catch {
-    return null;
+// Check ownership on every open. A pane can outlive its original agent.
+async function openDocument(agent, target, type) {
+  const result = await hws(surfaceArgs(agent, target, type));
+  if (result?.warning) throw new Error(result.warning);
+  if (result?.pane) {
+    const pane = panes().find((p) => p.pane === result.pane);
+    showPane(pane?.tab ?? agent.tab, result.pane);
   }
 }
 
-async function openPage(agent, target, ref) {
-  const key = `${agent.address} ${target}`;
-  const existing = panes().find((p) => p.pane === pagePanes.get(key));
-  if (existing) {
-    showPane(existing.tab, existing.pane);
-    return;
-  }
-  const r = await runHws(surfaceArgs(agent, target, "page"));
-  if (r.code !== 0) throw new Error(hwsError(r) || `Could not open ${ref}`);
-  const pane = openedPane(r);
-  if (pane) pagePanes.set(key, pane);
-  showPane(agent.tab, pane);
-}
+const isUrl = (ref) => /^[a-z][a-z0-9+.-]*:/i.test(ref);
 
 // Throws with a message to show when the output does not open.
-export async function openOutput(agent, folder, ref) {
+export async function openOutput(agent, folder, ref, action = "open") {
   const target = outputTarget(ref, folder);
-  if (opensAsPage(ref)) return openPage(agent, target, ref);
-  const r = await exec(window()?.platform === "linux" ? "xdg-open" : "open", [target]);
-  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim() || `Could not open ${ref}`);
+  if (opensAsPage(ref) && (action === "review" || /\.html?$/i.test(ref))) return openDocument(agent, target, "page");
+  if (isUrl(ref)) {
+    const r = await exec(window()?.platform === "linux" ? "xdg-open" : "open", [target]);
+    if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim() || `Could not open ${ref}`);
+    return;
+  }
+  const args = ["view", ...(agent?.address ? ["--terminal", agent.address] : []), target];
+  const r = await runHws(args);
+  if (r.code !== 0) throw new Error(hwsError(r) || `Could not open ${ref}`);
 }
 
 // Throws with a message to show when the note does not open.
 export async function openNote(agent, folder, ref) {
-  const r = await runHws(surfaceArgs(agent, outputTarget(ref, folder), "note"));
-  if (r.code !== 0) throw new Error(hwsError(r) || `Could not open ${ref}`);
+  return openDocument(agent, outputTarget(ref, folder), "note");
 }

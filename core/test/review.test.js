@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { flipToChat, liveFixtures, sandbox } from './helpers.js';
+import { flipToChat, liveFixtures, agentSandbox as sandbox } from './helpers.js';
 
 const { space, tab } = liveFixtures;
 
@@ -59,7 +59,7 @@ test('review tracks the file where it sits and opens it beside the agent', (t) =
   const owner = manifest.terminals[0].terminal;
   const file = pageIn(manifest);
 
-  const opened = box.json(['review', file, '--terminal', owner]);
+  const opened = box.json(['review', file, '--in-pane', '--terminal', owner]);
 
   const [artifact] = box.manifest(manifest.id).artifacts;
   assert.deepEqual(
@@ -79,7 +79,7 @@ test('review reads the calling terminal, takes an artifact id and tracks a file 
   const owner = manifest.terminals[0].terminal;
   const file = pageIn(manifest);
   const first = box.hws(['review', file], { HC_TERMINAL_ID: owner });
-  assert.match(first.stdout, /^Opened plan\.html beside .* End the turn now\./);
+  assert.match(first.stdout, /^Opened plan\.html in its own window for review\. End the turn now\./);
   const [artifact] = box.manifest(manifest.id).artifacts;
 
   const second = box.hws(['review', artifact.id], { HC_TERMINAL_ID: owner });
@@ -93,7 +93,7 @@ test('review opens beside the chat pane of a flipped agent', (t) => {
   const manifest = box.app();
   const { owner } = flipToChat(box, manifest);
 
-  box.json(['review', pageIn(manifest), '--terminal', owner]);
+  box.json(['review', pageIn(manifest), '--in-pane', '--terminal', owner]);
 
   assert.equal(splitPane(box), 'pchat');
 });
@@ -117,7 +117,7 @@ test('review says when the page is open in a pane with no agent attached', (t) =
   const owner = manifest.terminals[0].terminal;
   const file = pageIn(manifest);
   box.setState({ selected: manifest.id });
-  box.json(['surface', 'open', '--type', 'page', '--file', file, '--standalone']);
+  box.json(['surface', 'open', '--type', 'page', '--in-pane', '--file', file, '--standalone']);
 
   const result = box.hws(['review', file, '--terminal', owner]);
 
@@ -220,4 +220,63 @@ test('review opens an outline as a page without tracking it, and its rounds ask 
   box.json(['surface', 'done', '--id', opened.id, '--bundle', box.bundle('bundle-outline', 'Generate memo.md from memo.outline.md (outline-first).\n')]);
   const sent = box.actions().find((call) => call[1] === 'send')[3];
   assert.equal(sent, 'Generate memo.md from memo.outline.md (outline-first).\n');
+});
+
+test('review refuses to claim an open note, then reuses its saved draft after close', (t) => {
+  const box = sandbox(t);
+  const manifest = box.app();
+  const file = pageIn(manifest, 'plan.md');
+  const owner = manifest.terminals[0].terminal;
+  const note = box.json(['surface', 'open', '--type', 'note', '--terminal', owner, '--file', file]);
+  const review = box.hws(['review', file, '--terminal', owner]);
+  assert.equal(review.code, 1);
+  assert.match(review.stderr, /open as a note.*Switch to Review/);
+  assert.doesNotMatch(review.stdout, /End the turn/);
+  assert.equal(box.manifest(manifest.id).artifacts.length, 0);
+  box.setState({ hc: { [note.host]: 'missing' } });
+  const reopened = box.json(['review', file, '--terminal', owner]);
+  assert.equal(reopened.id, note.id);
+  assert.equal(reopened.type, 'page');
+  assert.match(box.hws(['surface', 'open', '--type', 'note', '--terminal', owner, '--file', file]).stderr, /open as a review/);
+});
+
+test('a second agent sees who owns a review, without changing the recipient', (t) => {
+  const box = sandbox(t);
+  const manifest = box.app();
+  const owner = manifest.terminals[0].terminal;
+  const file = pageIn(manifest);
+  const { spaces } = box.state();
+  spaces[0].tabs[0].terminals.push(liveFixtures.terminal('t203', 'p203'));
+  box.setState({ spaces });
+  const first = box.json(['review', file, '--terminal', owner]);
+  const second = box.json(['surface', 'open', '--type', 'page', '--file', file, '--terminal', 't203']);
+  assert.equal(second.id, first.id);
+  assert.equal(second.focused, false);
+  assert.match(second.warning, new RegExp('belongs to ' + owner));
+  for (const command of ['view', 'review']) {
+    const result = box.hws([command, file, '--terminal', 't203']);
+    assert.match(result.stdout, /comments will not arrive here/);
+    assert.doesNotMatch(result.stdout, /End the turn/);
+  }
+  assert.equal(box.manifest(manifest.id).surfaces[0].terminal, owner);
+});
+
+test('switching to Review keeps the same editor and files Done as feedback', (t) => {
+  const box = sandbox(t);
+  const manifest = box.app();
+  const owner = manifest.terminals[0].terminal;
+  const file = pageIn(manifest, 'plan.md');
+  const note = box.json(['surface', 'open', '--type', 'note', '--terminal', owner, '--file', file]);
+  box.clearCalls();
+  box.json(['surface', 'mode', '--id', note.id, '--to', 'page']);
+  const page = box.manifest(manifest.id).surfaces[0];
+  const { workspace, hostTerminal, ...record } = note;
+  assert.deepEqual(page, { ...record, type: 'page' });
+  assert.deepEqual(box.actions(), []);
+  const again = box.json(['review', file, '--terminal', owner]);
+  assert.equal(again.focused, true);
+  box.json(['surface', 'done', '--id', page.id, '--bundle', box.bundle('review', 'Shorten this.')]);
+  const round = box.manifest(manifest.id).artifacts.at(-1);
+  assert.equal(round.role, 'feedback');
+  assert.equal(round.reviewOf, again.artifact);
 });

@@ -172,15 +172,22 @@ function hiddenPanelWindow(options) {
 }
 
 // An ordinary window on the right of the screen, where a split would sit.
-function ownPanelWindow(options) {
+function ownPanelWindow(options, env = process.env, close = () => app.quit(), done = () => globalThis.__surfaceDone?.()) {
   const { x: _x, y: _y, ...rest } = options;
   const { screen, Menu } = realElectron;
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const width = Math.min(1100, Math.round(area.width * 0.55));
   const bounds = { x: area.x + area.width - width - 24, y: area.y + 24, width, height: area.height - 48 };
-  const owner = process.env.HWS_SURFACE_OWNER;
-  const title = [process.env.HWS_SURFACE_TITLE || 'Board', owner].filter(Boolean).join(' — ');
-  const win = new realElectron.BrowserWindow({ ...rest, ...bounds, show: false, focusable: true, frame: true, enableLargerThanScreen: false });
+  const owner = env.HWS_SURFACE_OWNER;
+  const title = [env.HWS_SURFACE_TITLE || 'Board', owner].filter(Boolean).join(' — ');
+  const win = new realElectron.BrowserWindow({
+    ...rest, ...bounds, show: false, focusable: true, frame: true, enableLargerThanScreen: false,
+    // Review roots, cookies and local storage are private to this surface.
+    webPreferences: {
+      ...rest.webPreferences,
+      ...(process.env.HWS_WINDOW_SOCKET ? { partition: `persist:surface-${env.HWS_SURFACE_ID}` } : {}),
+    },
+  });
 
   const inert = () => {};
   const reveal = win.show.bind(win);
@@ -197,23 +204,26 @@ function ownPanelWindow(options) {
   };
   Object.assign(win, { show: inert, showInactive: raise, hide: inert, focus: inert, setPosition: inert, setBounds: inert, setVisibleOnAllWorkspaces: inert });
 
-  const float = (on) => win.setAlwaysOnTop(on, 'floating');
+  const menu = Menu.buildFromTemplate([
+    { role: 'appMenu' },
+    { role: 'editMenu' },
+    { role: 'windowMenu', label: 'Window', submenu: [
+      { label: 'Keep on Top', type: 'checkbox', checked: false, click: (item) => win.setAlwaysOnTop(item.checked, 'floating') },
+      { role: 'minimize' }, { role: 'close' }, { role: 'front' },
+    ] },
+  ]);
+  win.on('focus', () => Menu.setApplicationMenu(menu));
   win.once('ready-to-show', () => {
-    Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { role: 'appMenu' },
-      { role: 'editMenu' },
-      { label: 'Window', submenu: [{ label: 'Keep on Top', type: 'checkbox', checked: false, click: (item) => float(item.checked) }, { role: 'minimize' }, { role: 'close' }] },
-    ]));
     ready = true;
     raise();
   });
   win.setTitle(title);
   win.on('page-title-updated', (event) => event.preventDefault());
-  win.on('close', () => setImmediate(() => app.quit()));
+  win.on('close', () => setImmediate(close));
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown' && input.meta && input.key === 'Enter') {
       event.preventDefault();
-      globalThis.__surfaceDone?.();
+      done();
     }
   });
   return win;
@@ -253,7 +263,27 @@ app.setPath('logs', path.join(process.env.COMPANION_DATA_DIR, 'logs'));
 app.setAppPath(appDir);
 
 try {
-  require(mainBundle);
+  const main = require(mainBundle);
+  if (process.env.HWS_WINDOW_SOCKET) {
+    const { serveWindows } = require('./window-group.cjs');
+    const base = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(HWS_|HC_|HERDR_|FAKE_HWS_|COMPANION_)/.test(name)));
+    serveWindows(app, process.env.HWS_WINDOW_SOCKET, async (env, close) => {
+      let win;
+      try {
+        return await main.start({ ...base, ...env }, {
+          close,
+          createWindow(options, done) {
+            win = ownPanelWindow(options, env, close, done);
+            return win;
+          },
+        });
+      } catch (error) {
+        win?.destroy();
+        throw error;
+      }
+    });
+    quitOnSignals();
+  }
 } catch (error) {
   fatal('main bundle', error);
 }

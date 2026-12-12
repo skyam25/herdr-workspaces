@@ -46,7 +46,7 @@ printf '\033]2;%s\007' "${title:-$HWS_SURFACE_TYPE}"
 
 # A surface in its own window runs as Herdr Surfaces, so its window has a Dock icon and shows in App Exposé.
 if [ "${HWS_SURFACE_WINDOW:-}" = 1 ]; then
-  electron="$(sh "$here/window-app.sh" 2>>"$COMPANION_DATA_DIR/host.stderr.log")"
+  exec node "$here/window-client.cjs" 2>>"$COMPANION_DATA_DIR/host.stderr.log"
 else
   electron="$(sh "$here/pixel-path.sh")"
 fi

@@ -36,7 +36,7 @@ Start with `README.md` for setup and `docs/CONTRACT.md` for interfaces.
 | Standalone | Shows Open terminal and Copy link in place of Done |
 | Throwaway | Asks Keep or Trash on close only if something was made. Closes itself after 24 idle hours and stays findable for 30 days |
 | Studio | Removed. New board and New note cover the need |
-| Rendering | A surface shows in a pane through Pixel or in its own window, and Pop out and Pop in move it between the two. Boards and notes open in a window, which stays as a resumable draft when closed. Pages open in a pane beside the agent. A native GPUI board was rejected as too costly |
+| Rendering | A surface shows in a pane through Pixel or in its own window, and Pop out and Pop in move it between the two. All surfaces open in windows by default and share one Herdr Surfaces app. Pop in returns to the owning tab. A native GPUI board was rejected as too costly |
 | Context lifecycle | Working context stays messy in the stream. A tidy pass the person triggers rewrites one current note and demotes the rest. `docs/CONTRACT.md` holds the Tidy section |
 | Places | `hws` speaks in roles (`current`, `artifacts`, `scratch`, `decisions`, `history`, `meetings`). Folder names belong to the user and live in the manifest `places` map |
 | Tidy | `hws tidy start` opens a Claude tab on a packet. The agent writes a proposal and opens it in a page. Done delivers feedback to the agent, which runs `hws tidy apply`. Only `hws` writes the note |
@@ -104,7 +104,7 @@ The audit found these from reading code.
 
 ### 5. Reduce the cost per surface
 
-- [ ] Try Pixel's `examples/daemon`, where one Electron process serves many terminals. Each surface now costs its own process.
+- [ ] Try Pixel's `examples/daemon`, where one Electron process serves many terminals. Pop-outs share a process. Each Pixel pane still runs separately.
 - [ ] Let two surfaces share one board safely. Today each surface has its own data folder.
 
 ### 6. Tidy

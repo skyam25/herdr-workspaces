@@ -20,6 +20,7 @@ function WorkspaceChip(props: { surface: SurfaceState; onTargets: () => Promise<
       <button
         className={unfiled ? 'ghost surface-workspace unfiled' : 'ghost surface-workspace'}
         disabled={!movable}
+        aria-label={`Workspace: ${name}`}
         aria-haspopup="menu"
         aria-expanded={open}
         title={surface.shown === 'window' ? `Filed under ${name}. Move it to another workspace.` : `Filed under ${name}. Pop it out to move it.`}
@@ -125,6 +126,11 @@ export function SurfacePlace(props: {
         </button>
       )}
       {!surface.web && surface.workspace && <WorkspaceChip surface={surface} onTargets={props.onTargets} onMove={props.onMove} />}
+      {surface.markdown && !surface.web && (
+        <button className="ghost surface-mode" disabled={blocked} onClick={() => props.onAct('switch-mode')} data-testid="surface-mode">
+          {surface.type === 'note' ? 'Switch to Review' : 'Switch to Note'}
+        </button>
+      )}
       {owned && (
         <button className="ghost surface-owner" title={`Go to ${surface.owner}`} onClick={() => props.onAct('owner')} data-testid="surface-owner">
           {surface.owner}
@@ -227,8 +233,15 @@ export function SurfaceBar(props: {
           </button>
         </>
       ) : (
-        <button className="primary send-named" disabled={blocked} title="Hand this to the terminal that opened it (⌘↩)" onClick={props.onDone} data-testid="surface-done">
+        <button
+          className="primary send-named"
+          disabled={blocked}
+          title={`Send to ${surface.owner || surface.terminal || 'the original agent'} (⌘↩)`}
+          onClick={props.onDone}
+          data-testid="surface-done"
+        >
           {doneLabel(props.claim)}
+          {surface.terminal && <span className="surface-recipient">→ {surface.terminal}</span>}
         </button>
       )}
     </div>

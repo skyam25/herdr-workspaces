@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { liveFixtures, sandbox } from './helpers.js';
+import { liveFixtures, agentSandbox as sandbox } from './helpers.js';
 
 const { space, tab, terminal } = liveFixtures;
 

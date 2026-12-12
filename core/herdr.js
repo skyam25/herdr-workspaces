@@ -152,7 +152,11 @@ export function killTerminal(terminal) {
 // Shows the terminal, or its chat pane when flipped, and brings the Herdr window forward.
 export function focusTerminal(terminal) {
   const chatPane = chatPaneOf(terminal);
-  act('pane.focus', chatPane ? { pane: chatPane } : { terminal });
+  focusPane(chatPane ? { pane: chatPane } : { terminal });
+}
+
+export function focusPane(target) {
+  act('pane.focus', target);
   if (process.platform === 'darwin') {
     run(process.env.HWS_OSASCRIPT || '/usr/bin/osascript', ['-e', 'tell application id "dev.herdr.app" to activate'], READ_MS);
   }

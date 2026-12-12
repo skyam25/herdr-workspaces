@@ -31,6 +31,13 @@ export function flipToChat(box, manifest, { chatPane = 'pchat', labels = {} } = 
   return { owner, chatPane };
 }
 
+// Most CLI tests start at a shell. Surface delivery tests start with a live agent.
+export function agentSandbox(t) {
+  const box = sandbox(t);
+  box.setState({ agent: true });
+  return box;
+}
+
 // Builds a private sandbox with fake binaries and a temporary HWS_HOME.
 export function sandbox(t) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'hws-test-')));
@@ -172,11 +179,14 @@ export function sandbox(t) {
     // A saved surface files kept work. An unsaved one files a round-trip.
     finishGlued(manifest, bundlePrompt, { save = false } = {}) {
       const terminal = manifest.terminals[0].terminal;
+      const { agent = false } = box.state();
+      box.setState({ agent: true });
       const surface = box.json(['surface', 'open', '--type', 'board', '--in-pane', '--title', 'flow', '--terminal', terminal]);
       if (save) box.json(['surface', 'save', '--id', surface.id]);
       const bundle = box.bundle(`bundle-${surface.id}`, bundlePrompt?.(join(box.dir, `bundle-${surface.id}`)));
       const done = box.json(['surface', 'done', '--id', surface.id, '--bundle', bundle]);
       box.clearCalls();
+      box.setState({ agent });
       return { surface, bundle, done, artifact: box.manifest(manifest.id).artifacts.at(-1) };
     },
   };

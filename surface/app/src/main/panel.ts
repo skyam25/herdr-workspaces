@@ -1,6 +1,6 @@
 /** The panel: one window, created hidden and kept alive. */
 
-import { app, BrowserWindow, Menu, screen, type MenuItemConstructorOptions, type NativeImage } from 'electron';
+import { app, BrowserWindow, Menu, screen, type BrowserWindowConstructorOptions, type MenuItemConstructorOptions, type NativeImage } from 'electron';
 import { areaUnder, centredBounds, reachable } from './placement';
 import { textMenuTemplate } from './text-menu';
 import { OFFSCREEN, panelWindow } from './window-options';
@@ -8,6 +8,8 @@ import { OFFSCREEN, panelWindow } from './window-options';
 const LONGEST_CROP = 900;
 
 export interface PanelOptions {
+  /** Shared surface hosts manage the lifetime of each window independently. */
+  createWindow?: (options: BrowserWindowConstructorOptions) => BrowserWindow;
   preload: string;
   /** Dev server URL, or undefined to load the built renderer file. */
   url?: string;
@@ -48,7 +50,7 @@ export class Panel {
       backgroundColor: opts.backgroundColor,
       offscreen: this.offscreen,
     });
-    this.win = new BrowserWindow(plan.options);
+    this.win = opts.createWindow ? opts.createWindow(plan.options) : new BrowserWindow(plan.options);
     if (plan.allWorkspaces) this.win.setVisibleOnAllWorkspaces(true, plan.allWorkspaces);
 
     let boundsTimer: NodeJS.Timeout | undefined;
@@ -68,7 +70,7 @@ export class Panel {
       e.preventDefault();
       this.hide();
     });
-    app.on('before-quit', () => {
+    if (!opts.createWindow) app.on('before-quit', () => {
       this.quitting = true;
     });
 

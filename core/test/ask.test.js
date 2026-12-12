@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { flipToChat, sandbox } from './helpers.js';
+import { flipToChat, agentSandbox as sandbox } from './helpers.js';
 
 const ROUND = [
   { id: 'audience', text: 'Who reads it?', kind: 'options', options: ['Engineers', 'Managers'] },
@@ -61,7 +61,7 @@ test('ask refuses a bad round with exit 2, names the field and opens nothing', (
 test('ask opens the round in a pane beside the agent and writes it to the data folder', (t) => {
   const { box, manifest, owner } = setup(t);
 
-  const result = box.hws(['ask', '--title', 'Brief', '--terminal', owner], {}, JSON.stringify({ questions: ROUND }));
+  const result = box.hws(['ask', '--in-pane', '--title', 'Brief', '--terminal', owner], {}, JSON.stringify({ questions: ROUND }));
 
   assert.equal(result.code, 0, result.stderr);
   assert.equal(result.stdout.trim(), 'Asked 3 questions in a pane beside this terminal. End the turn now. The answers arrive as your next prompt.');
@@ -82,6 +82,8 @@ test('ask reads the calling terminal, trims the round and titles it Questions', 
   const surface = box.json(['ask', '--file', askFile(box, round)], { HC_TERMINAL_ID: owner });
 
   assert.equal(surface.title, 'Questions');
+  assert.equal(surface.pane, null);
+  assert.ok(surface.host);
   assert.equal(surface.terminal, owner);
   assert.deepEqual(readData(box, manifest, surface, 'questions.json').questions, [{ id: 'a', text: 'Ship it?', kind: 'options', options: ['Yes', 'No'] }]);
   assert.equal(box.hws(['ask', '--file', askFile(box)]).code, 2);
@@ -92,7 +94,7 @@ test('ask opens beside the chat pane of a flipped agent', (t) => {
   const manifest = box.app();
   const { owner, chatPane } = flipToChat(box, manifest);
 
-  box.json(['ask', '--file', askFile(box), '--terminal', owner]);
+  box.json(['ask', '--in-pane', '--file', askFile(box), '--terminal', owner]);
 
   const split = box.actions().find((call) => call[2] === 'pane.split');
   assert.equal(split[split.indexOf('--pane') + 1], chatPane);
@@ -111,7 +113,7 @@ test('ask --window opens the round in its own window', (t) => {
 
 test('a second round closes the first, keeps its answers and drops those asked again', (t) => {
   const { box, manifest, owner } = setup(t);
-  const first = box.json(['ask', '--file', askFile(box), '--terminal', owner]);
+  const first = box.json(['ask', '--in-pane', '--file', askFile(box), '--terminal', owner]);
   const answers = { audience: { answer: 'Engineers' }, format: { answer: 'Deck' }, deadline: { answer: ' ' } };
   writeFileSync(join(dataOf(box, manifest, first), 'answers.json'), JSON.stringify({ answers }));
   box.clearCalls();
@@ -136,7 +138,7 @@ test('a round that fails to open keeps the earlier round and its answers', (t) =
   box.setState({ failDo: ['pane.split'] });
 
   const again = [{ id: 'audience', text: 'Who reads it now?', kind: 'text' }];
-  const failed = box.hws(['ask', '--file', askFile(box, again), '--terminal', owner]);
+  const failed = box.hws(['ask', '--in-pane', '--file', askFile(box, again), '--terminal', owner]);
 
   assert.equal(failed.code, 1);
   assert.deepEqual(readData(box, manifest, first, 'questions.json').questions, ROUND);
@@ -159,7 +161,7 @@ test('a round holds at most 8 questions, keeping the newest answered ones', (t) 
   const result = box.hws(['ask', '--file', askFile(box, ['x', 'y', 'z'].map(question)), '--terminal', owner]);
 
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, /Asked 3 questions in a pane beside this terminal\. 5 answered questions from the last round stay\. 1 older answer left the round, which holds 8 questions\./);
+  assert.match(result.stdout, /Asked 3 questions in their own window\. 5 answered questions from the last round stay\. 1 older answer left the round, which holds 8 questions\./);
   const round = readData(box, manifest, first, 'questions.json').questions;
   assert.deepEqual(round.map((item) => item.id), ['b', 'c', 'd', 'e', 'f', 'x', 'y', 'z']);
   assert.deepEqual(Object.keys(readData(box, manifest, first, 'answers.json').answers), ['b', 'c', 'd', 'e', 'f']);
@@ -170,7 +172,7 @@ test('a round holds at most 8 questions, keeping the newest answered ones', (t) 
 
 test('done delivers the answers as one prompt, files them as a message and closes the pane', (t) => {
   const { box, manifest, owner } = setup(t);
-  const surface = box.json(['ask', '--file', askFile(box), '--terminal', owner]);
+  const surface = box.json(['ask', '--in-pane', '--file', askFile(box), '--terminal', owner]);
   const text = 'Answers to your questions:\n- Who reads it?: Engineers\n- Which format?: (no answer)\n- When is it due?: Friday\n';
   const bundle = box.bundle('answers', text);
   box.clearCalls();
@@ -227,4 +229,13 @@ test('surface open leaves questions to hws ask', (t) => {
   const result = box.hws(['surface', 'open', '--type', 'questions', '--terminal', owner]);
   assert.equal(result.code, 2);
   assert.match(result.stderr, /--type must be board, note or page/);
+});
+
+test('conflicting placement flags leave the open round alone', (t) => {
+  const { box, owner } = setup(t);
+  box.json(['ask', '--file', askFile(box), '--terminal', owner]);
+  box.clearCalls();
+  const failed = box.hws(['ask', '--file', askFile(box), '--terminal', owner, '--window', '--in-pane']);
+  assert.equal(failed.code, 2);
+  assert.deepEqual(box.actions(), []);
 });
