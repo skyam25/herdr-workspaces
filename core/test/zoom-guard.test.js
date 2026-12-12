@@ -12,9 +12,24 @@ function follower(next) {
       return next;
     }
   }
-  guardCellZoom(Follower);
+  guardCellZoom({ CellZoomFollower: Follower });
   return new Follower();
 }
+
+test('Pixel 0.4 ignores placeholder sizes but keeps real display changes', () => {
+  class PageScaler {
+    scale = 1;
+    resized({ scale, ratio }) {
+      this.scale = scale;
+      return ratio;
+    }
+  }
+  guardCellZoom({ PageScaler });
+  const scaler = new PageScaler();
+  assert.equal(scaler.resized({ scale: 1, ratio: 2.4 }), null);
+  assert.equal(scaler.resized({ scale: 2, ratio: 2 }), 2);
+  assert.equal(scaler.resized({ scale: 2, ratio: 1.1 }), 1.1);
+});
 
 test('a pane shown for the first time keeps its zoom', () => {
   assert.equal(follower(2.3888).ratio({}), null);

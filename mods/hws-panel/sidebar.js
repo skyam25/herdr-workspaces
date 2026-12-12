@@ -226,7 +226,12 @@ function load(state, cx, { listOnly = false } = {}) {
       cx.notify();
       if (!listOnly) {
         // A throwaway's folder is its scratch folder, so git is never asked there.
-        const extras = await Promise.all(state.workspaces.map((w) => Promise.all([w.id, w.kind === "throwaway" ? 0 : aheadOf(w.folder), freshnessOf(w), waitingOf(w)])));
+        // Avoid forking a burst of git and hws processes for every workspace
+        // at once. One workspace needs at most three concurrent commands.
+        const extras = [];
+        for (const w of state.workspaces) {
+          extras.push(await Promise.all([w.id, w.kind === "throwaway" ? 0 : aheadOf(w.folder), freshnessOf(w), waitingOf(w)]));
+        }
         state.ahead = Object.fromEntries(extras.map(([id, ahead]) => [id, ahead]));
         state.fresh = Object.fromEntries(extras.map(([id, , fresh]) => [id, fresh]));
         state.waiting = Object.fromEntries(extras.map(([id, , , waiting]) => [id, waiting]));

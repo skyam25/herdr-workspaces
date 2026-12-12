@@ -12,6 +12,25 @@ function fakeContents() {
 }
 
 describe('RendererBridge', () => {
+  it('drops readiness waits on reload and clears timers even when sending fails', async () => {
+    vi.useFakeTimers();
+    try {
+      const { wc } = fakeContents();
+      const bridge = new RendererBridge(() => wc);
+      const requests = Array.from({ length: 100 }, () => bridge.request('read', { board: 'b' }));
+      bridge.reset();
+      const outcomes = await Promise.allSettled(requests);
+      expect(outcomes.every((item) => item.status === 'rejected')).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+      bridge.ready();
+      vi.mocked(wc.send).mockImplementation(() => { throw new Error('gone'); });
+      await expect(bridge.request('read', { board: 'b' })).rejects.toThrow('gone');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('answers a request with the renderer reply', async () => {
     const { wc, sent } = fakeContents();
     const bridge = new RendererBridge(() => wc);

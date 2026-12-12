@@ -24,7 +24,8 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, Scrollbar, VirtualListScrollHandle, TextView, v_virtual_list, InputState, Input } from "gpui-base";
-import { focused, props, run, theme, home, hc, exec, shared, setShared, watchFolder, window, settings, playSound, notify, appHome, readTextFile, writeTextFile, nextCommand, openOverlay, knownAgents, machines, layout, pickFiles } from "herdr";
+import { focused, props, run, theme, home, hc, exec, shared, setShared, window, settings, playSound, notify, appHome, readTextFile, writeTextFile, nextCommand, openOverlay, knownAgents, machines, layout, pickFiles } from "herdr";
+import { waitForChange } from "./watch.js";
 import { agents, panes, terminals, spaces, inRender } from "./live.js";
 import * as fs from "fs/promises";
 import { FIND, LOG, Conversation, records, resultText, summary, excerpt, names, pilotLine } from "./core/chat-log.js";
@@ -86,6 +87,11 @@ const CLI_STATUS_FIRST_FOR_MS = 15000;
 // The last values per terminal, so a chat opened again shows them at once.
 const lastCliStatus = new Map();
 const lastPick = new Map();
+function remember(map, address, value) {
+  map.delete(address);
+  map.set(address, value);
+  if (map.size > 128) map.delete(map.keys().next().value);
+}
 const KINDS = { "claude-code": "claude", claude: "claude", codex: "codex" };
 
 // The terminal's foreground is a shell again (its agent quit).
@@ -240,14 +246,10 @@ export default class Chat extends View {
     if (props()?.panel === true && !_props?.inner) {
       this.host = new PanelHost(Chat, props()?.head === true);
       // pane.go (mod.json "focusable") can land on the header too: it hands the keyboard on to the chat below it (the
-      // body's nested Chat takes "focus" in its own loop). At most 5 s per wait, as the loop below.
+      // body's nested Chat takes "focus" in its own loop).
       if (this.host.head) cx.spawn(async (cx) => {
-        let cmd = null;
         for (;;) {
-          cmd ??= nextCommand();
-          const c = await Promise.race([cmd, cx.sleep(5000)]);
-          if (c === undefined) continue;
-          cmd = null;
+          const c = await nextCommand();
           if (c === "focus") run("pane.go", { direction: "down" });
         }
       });
@@ -559,15 +561,9 @@ export default class Chat extends View {
     });
     if (this.addr && !this.machine) cx.spawn(async (cx) => this.watchAsks(cx));
     // Keys (keys.json "mod:chat") and the header's buttons (pane-chat) for this chat.
-    // At most 5 s per wait (one pending nextCommand), so a reload's old build ends at its next
-    // cx use instead of staying in memory.
     cx.spawn(async (cx) => {
-      let cmd = null;
       for (;;) {
-        cmd ??= nextCommand();
-        const c = await Promise.race([cmd, cx.sleep(5000)]);
-        if (c === undefined) continue;
-        cmd = null;
+        const c = await nextCommand();
         // From the shell: data/chat-sendreq.json = { pane, text, files? }, then `herdr-app do
         // chat.send` (with fill: true, the words go into the box instead; with thread:
         // { terminal, task, title }, that worker's thread opens beside this chat).
@@ -624,6 +620,11 @@ export default class Chat extends View {
 
   // Forget what was read: another log file, or this one replaced.
   reset() {
+    this.results?.clear();
+    this.opened?.clear();
+    this.heights?.clear();
+    this.measuredAt?.clear();
+    this.subPreview = null;
     this.records = [];
     this.start = null;
     this.end = 0;
@@ -749,12 +750,18 @@ export default class Chat extends View {
   }
 
   async watchAsks(cx) {
-    await exec("sh", ["-c", 'mkdir -p "$1/open" "$1/req" "$1/ans"', "x", this.askDir]).catch(() => {});
-    for (;;) {
-      await this.readAsks(cx);
-      // One watch at a time, as for the log.
-      this.askWatch ??= watchFolder(`${this.askDir}/req`).finally(() => { this.askWatch = null; });
-      await Promise.race([this.askWatch, cx.sleep(5000)]);
+    // A restarted agent can reuse the same chat while its last wait is
+    // still pending. Keep one loop and follow the current local address.
+    if (this.watchingAsks) return;
+    this.watchingAsks = true;
+    try {
+      await exec("sh", ["-c", 'mkdir -p "$1/open" "$1/req" "$1/ans"', "x", this.askDir]).catch(() => {});
+      while (this.addr && !this.machine && this.phase !== "ended") {
+        await this.readAsks(cx);
+        await waitForChange(cx, `${this.askDir}/req`, 5000);
+      }
+    } finally {
+      this.watchingAsks = false;
     }
   }
 
@@ -1124,7 +1131,7 @@ export default class Chat extends View {
         if (t.labels?.["herdr.task"]) throw new Error("ask the Assistant to resume its task.");
         this.swapping = true;
         const next = await agent.restart(t, { argv: [...fresh, msg], resume: true, base: fresh }, pane);
-        this.follow_to(next);
+        this.follow_to(next, cx);
       }
       if (mine) this.note = { id: `note-${Date.now()}`, text: sessionStarted };
     } catch (e) {
@@ -1152,7 +1159,7 @@ export default class Chat extends View {
     if (gone || t?.state !== "live") {
       // Restarted from here (perhaps before Herdr restarted): the new agent carries the origin.
       const next = terminals().find((x) => x.state === "live" && x.address !== this.addr && x.labels?.["herdr.chat.origin"] === this.originKey);
-      if (next) { this.follow_to(next.address); return; }
+      if (next) { this.follow_to(next.address, cx); return; }
       // It ended because the session it resumed is gone: a new one starts by itself.
       if (!gone && t && !this.thread && await this.checkLost(this.addr, cx, t)) return;
       // A thread's worker that ended: its conversation stays to read, the box goes (composer()).
@@ -1225,9 +1232,8 @@ export default class Chat extends View {
   }
 
   // Shows another terminal from now on (the agent was restarted).
-  follow_to(addr) {
+  follow_to(addr, cx) {
     this.addr = addr;
-    this.flag();
     // The box comes back once the new agent's conversation shows: give it the keyboard again.
     this.wasFocused = false;
     this.machine = addr.includes("/") ? addr.split("/")[0] : null;
@@ -1235,6 +1241,8 @@ export default class Chat extends View {
     this.dfltFor = null;
     this.reset();
     this.phase = "finding";
+    this.flag();
+    if (!this.machine && !this.watchingAsks) cx.spawn(async (cx) => this.watchAsks(cx));
   }
 
   set(phase, cx) {
@@ -1357,11 +1365,12 @@ export default class Chat extends View {
     cx.spawn(async (cx) => {
       try {
         const r = await this.log(["results", path, ...offs.map(String)]);
+        if (path !== this.path) return;
         for (const part of r.stdout.split("\x1e").slice(1)) {
           const nl = part.indexOf("\n");
           const off = Number(part.slice(0, nl));
           const line = part.slice(nl + 1).replace(/\n$/, "");
-          for (const s of want) if (s.out === off) this.results.set(s.id, resultText(line, s.id) ?? "");
+          for (const s of want) if (s.out === off && this.results.has(s.id)) this.results.set(s.id, resultText(line, s.id) ?? "");
         }
       } catch {}
       cx.notify();
@@ -1408,9 +1417,7 @@ export default class Chat extends View {
       if (!this.machine && this.path) {
         // Here: wake on the log's folder changing, and look again now and then anyway.
         const dir = this.path.slice(0, this.path.lastIndexOf("/"));
-        // One watch at a time: the folder may stay quiet for hours.
-        if (this.watching?.dir !== dir) this.watching = { dir, next: watchFolder(dir).finally(() => { this.watching = null; }) };
-        await Promise.race([this.watching.next, cx.sleep(4000)]);
+        await waitForChange(cx, dir, 4000);
       } else {
         await cx.sleep(working ? 1500 : 4000);
       }
@@ -2500,17 +2507,11 @@ export default class Chat extends View {
         const fresh = (this.conv?.items ?? []).filter((x) => x.kind === "agent" && !seen.has(x.id));
         if (fresh.length) { this.callSay({ type: "reply", text: fresh.slice(-2).map((x) => x.text).join("\n\n") }); fresh.forEach((x) => seen.add(x.id)); }
       }
-      // One watch at a time (a new one each second would pile up while the folder is quiet).
-      if (this.callWatch?.dir !== dir) {
-        const w = { dir, next: watchFolder(dir).catch(() => null).finally(() => { if (this.callWatch === w) this.callWatch = null; }) };
-        this.callWatch = w;
-      }
       // What the window shows, for the call's "here"; what the voice agent asked to show.
-      // (the watch kept before awaiting: one that fires meanwhile clears this.callWatch)
-      const woke = this.callWatch.next;
+      const woke = waitForChange(cx, dir, 1000);
       this.callWhere();
       await this.callNav();
-      await Promise.race([woke, cx.sleep(1000)]);
+      await woke;
     }
   }
 
@@ -2770,7 +2771,7 @@ export default class Chat extends View {
         const built = agent.argvFor(pick, { agent: this.kind, argv: t.foreground?.argv ?? [], session: agent.sessionOf(this.kind, this.path) });
         this.swapping = true;
         const next = await agent.restart(t, built, mine);
-        this.follow_to(next);
+        this.follow_to(next, cx);
         this.note = { id: `note-${Date.now()}`, text: built.resume ? "Restarted. The conversation continues." : `Started ${agent.NAMES[pick.agent]} with a handoff.` };
         cx.timer.after(6000, (cx) => { this.note = null; cx.notify(); });
       } catch (e) {
@@ -3721,8 +3722,9 @@ export default class Chat extends View {
     const k = terminals().find((x) => x.address === h.address);
     const now = typeof k?.status === "object" ? k.status?.msg : null;
     // its last words, from its own log (read when opened, again every few seconds while open: subagentWords)
-    const said = this.subSaid?.get(h.address);
-    if (rcx && !this.subPulling?.has(h.address) && Date.now() - (this.subAt?.get(h.address) ?? 0) > 4000) this.subagentWords(h.address, rcx);
+    const preview = this.subPreview?.address === h.address ? this.subPreview : null;
+    const said = preview?.said;
+    if (rcx && !preview?.pulling && Date.now() - (preview?.at ?? 0) > 4000) this.subagentWords(h.address, rcx);
     return v_flex().w_full().child(head)
       .child(v_flex().w_full().pl(26).pr(6).pt(4).pb(6).gap(6)
         .children(said === undefined ? [div().text_size(12).text_color(t.dim).child("Loading…")]
@@ -3734,22 +3736,27 @@ export default class Chat extends View {
 
   // A subagent's last two messages, from its own session log (core/chat-reader.js, as the web's service reads it).
   subagentWords(addr, cx) {
-    this.subSaid ??= new Map(); this.subPulling ??= new Set(); this.subAt ??= new Map(); this.subReaders ??= new Map();
-    this.subPulling.add(addr);
-    this.subAt.set(addr, Date.now());
+    // Only one helper can be expanded. Each reader retains a transcript.
     const machine = addr.includes("/") ? addr.split("/")[0] : null;
-    let r = this.subReaders.get(addr);
-    if (!r) this.subReaders.set(addr, (r = new ChatReader({ sh: (script, args, on) => exec("sh", ["-c", script, ...args], { on: on ?? machine }) }, addr)));
+    if (this.subPreview?.address !== addr) {
+      const reader = new ChatReader({ sh: (script, args, on) => exec("sh", ["-c", script, ...args], { on: on ?? machine }) }, addr);
+      this.subPreview = { address: addr, reader };
+    }
+    const preview = this.subPreview;
+    if (preview.pulling) return;
+    preview.pulling = true;
+    preview.at = Date.now();
+    const r = preview.reader;
     cx.spawn(async (cx) => {
       try {
         const got = await hc(["get", addr, "--json"]).then((x) => JSON.parse(x.stdout || "{}")).catch(() => null);
         if (got) await r.locate(got);
         await r.pull();
         const items = r.conv?.items ?? [];
-        this.subSaid.set(addr, items.filter((x) => x.kind === "agent" && x.text).slice(-2).map((x) => norm(x.text)));
-      } catch { this.subSaid.set(addr, []); }
-      this.subPulling.delete(addr);
-      cx.notify();
+        preview.said = items.filter((x) => x.kind === "agent" && x.text).slice(-2).map((x) => norm(x.text));
+      } catch { preview.said = []; }
+      preview.pulling = false;
+      if (this.subPreview === preview) cx.notify();
     });
   }
 
@@ -3976,7 +3983,7 @@ export default class Chat extends View {
   // The bottom row's left part, the same in a call and out of it: what the agent runs on (opens the picker; not during a call).
   pickParts(t, open) {
     const live = this.current();
-    if (live?.label || live?.model) lastPick.set(this.addr, live);
+    if (live?.label || live?.model) remember(lastPick, this.addr, live);
     const c = live?.label || live?.model ? live : lastPick.get(this.addr) ?? live;
     // Sized to its words, never cut: a narrow chat drops "· 1M" first.
     const model = String(c?.label ?? agent.modelName(c?.model) ?? "");
@@ -4166,7 +4173,7 @@ export default class Chat extends View {
         const lines = screen === undefined ? null : statusLines(screen, this.kind);
         if (!lines || addr !== this.addr) return;
         if (JSON.stringify(lines) === JSON.stringify(lastCliStatus.get(addr))) return;
-        lastCliStatus.set(addr, lines);
+        remember(lastCliStatus, addr, lines);
         cx.notify();
       } finally {
         this.cliStatusReading = false;
@@ -4452,6 +4459,14 @@ export default class Chat extends View {
     if (below !== this.below) { this.below = below; if (this.pinned) this.stick = true; }
     if ((!this.settling || !this.heightsFor) && Math.abs(this.heightsFor - this.width) > 1) { this.heights.clear(); this.measuredAt.clear(); this.heightsFor = this.width; this.measureGen++; }
     const keys = rows.map((x) => this.key(x));
+    // Each edit, search or streamed text length can create a different key.
+    if (this.heights.size > keys.length + 256) {
+      const current = new Set(keys);
+      for (const key of this.heights.keys()) if (!current.has(key)) {
+        this.heights.delete(key);
+        this.measuredAt.delete(key);
+      }
+    }
     // Every size a real number of pixels: one NaN, zero or runaway height leaves the list blank.
     const sizes = rows.map((x, i) => {
       const h = this.heights.get(keys[i]) ?? this.guess(x);

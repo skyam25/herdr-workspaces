@@ -18,8 +18,15 @@ export const pickFiles = (options) => {
 };
 export const exec = (command, args, options) => H().exec(command, args, options);
 export const readTextFile = (path) => Promise.resolve(H().files[path] ?? null);
-export const watchFolder = (dir) => { H().watches.push(dir); return H().watchResult ? H().watchResult(dir) : new Promise(() => {}); };
-export const nextCommand = () => new Promise(() => {});
+export const watchFolder = (dir) => {
+  H().watches.push(dir);
+  if (H().watchResult) return H().watchResult(dir);
+  let finish;
+  const watch = new Promise((resolve) => { finish = resolve; });
+  watch.cancel = () => finish([]);
+  return watch;
+};
+export const nextCommand = () => H().nextCommand?.() ?? new Promise(() => {});
 export const terminals = () => H().terminals ?? [];
 export const machines = () => H().machines ?? [];
 export const hc = (args) => { H().hcCalls?.push(args); return Promise.resolve(H().hc?.(args) ?? { code: 0, stdout: "{}", stderr: "" }); };
