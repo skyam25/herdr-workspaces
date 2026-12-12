@@ -253,3 +253,31 @@ test("HTML links and the Review button warn when the existing recipient differs"
   await handleLink({ link: { kind: "file", path: "/plan.html" }, source: { tab: "tb1", terminal: "t1" } });
   assert.deepEqual(H.notices.map((notice) => notice.body), ["This review belongs to t2.", "This review belongs to t2."]);
 });
+
+test("Viewer preserves its tab list on reload while the pane is still in the layout", async () => {
+  const H = viewWorld({ panes: [{ pane: "pv", mod: "hws-view", tab: "tb1" }] });
+  const m = await mount("hws-view", { pane: "pv", tab: "tb1", files: ["/file.js"] }, H);
+  await m.view.close();
+  assert.equal(H.sharedValues[SHARED_TABS].tb1.active, "/file.js");
+});
+
+test("Viewer bounds loaded previews, reloads evicted text and releases the closed pane", async () => {
+  const paths = Array.from({ length: 20 }, (_, i) => "/file-" + i + ".js");
+  const H = viewWorld({ files: Object.fromEntries(paths.map((p) => [p, p])) });
+  const m = await mount("hws-view", { pane: "pv", tab: "tb1", files: paths }, H);
+  for (const path of paths) {
+    m.view.selectTab(path, m.cx);
+    await m.settle();
+  }
+  assert.equal(m.view.tabs.length, paths.length);
+  assert.equal(m.view.content.size, 6);
+  assert.ok(!m.view.content.has(paths[0]));
+  H.files[paths[0]] = "updated";
+  m.view.selectTab(paths[0], m.cx);
+  await m.settle();
+  assert.equal(m.view.editor.options.value, "updated");
+  await m.view.close();
+  assert.equal(m.view.strip.released, true);
+  assert.equal(m.view.content.size, 0);
+  assert.equal(H.sharedValues[SHARED_TABS].tb1, undefined);
+});

@@ -125,3 +125,35 @@ test("the sweep leaves an agent whose chat pane is open", () => {
   sweep();
   assert.deepEqual(H.runs, []);
 });
+
+test("a vanished terminal breaks the pair of missing chat observations", () => {
+  const H = world({ panes: [SHELL], terminals: [parked("t55")] });
+  sweep();
+  H.terminals = [];
+  sweep();
+  H.terminals = [parked("t55")];
+  sweep();
+  assert.deepEqual(H.runs, []);
+});
+
+test("idle pane headers await commands without scheduling recurring sleeps", async () => {
+  const { default: Pane } = await import("../hws-pane/main.js");
+  let reads = 0, sleeps = 0, commands = 0, deliver;
+  const H = world({ panes: [AGENT], props: { pane: "p1" }, nextCommand() {
+    commands++;
+    return new Promise((resolve) => { deliver = resolve; });
+  } });
+  Object.defineProperty(H, "terminals", { get() { reads++; return []; } });
+  const cx = {
+    spawn: (fn) => { fn(cx); },
+    sleep: () => { sleeps++; return new Promise(() => {}); },
+    timer: { every() {} },
+  };
+  for (let i = 0; i < 40; i++) new Pane().init({}, cx);
+  assert.equal(commands, 40);
+  assert.equal(sleeps, 0);
+  assert.equal(reads, 1);
+  deliver("focus");
+  await Promise.resolve();
+  assert.equal(commands, 41);
+});

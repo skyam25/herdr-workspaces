@@ -22,6 +22,23 @@ function setup() {
 const settle = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 describe('ItemsWatcher', () => {
+  it('picks up an immediate write even before any native watch callback', () => {
+    const t = setup();
+    mkdirSync(t.dir, { recursive: true });
+    writeFileSync(t.file, 'first');
+    vi.useFakeTimers();
+    try {
+      t.w.sync(new Map([['s1', t.file]]));
+      writeFileSync(t.file, 'second');
+      // Stay in this turn so fs.watch has no chance to deliver an event.
+      vi.advanceTimersByTime(30);
+      expect(t.seen).toEqual(['s1']);
+    } finally {
+      t.w.close();
+      vi.useRealTimers();
+    }
+  });
+
   it('polls until the folder exists, then reports the new file once', async () => {
     const t = setup();
     t.w.sync(new Map([['s1', t.file]]));

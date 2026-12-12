@@ -139,6 +139,8 @@ The audit found these from reading code.
 
 ### 9. Move surfaces to a native web view
 
+See the [December 12 review](HERDR-REVIEW.md) for Pixel 0.4.11, the browser measurements and the long-session memory fixes.
+
 Pixel streams frames through the terminal. Herdr shows a full-window board at 1-2 fps ([herdr-app #498](https://github.com/herdrdev/herdr-app/issues/498)). A web view draws directly, and mods cannot host one today.
 
 - [x] Serve board surfaces over loopback behind `HWS_SURFACE_WEB=1`. `node scripts/verify-web.mjs` in `surface/app` checks WebKit and Chromium.

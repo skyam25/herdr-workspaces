@@ -6,10 +6,10 @@
   "license": "MIT",
   "main": "host.cjs",
   "dependencies": {
-    "@zenbu-labs/pixel": "0.3.17",
-    "react": "18.3.1"
+    "@zenbu-labs/pixel": "0.4.11",
+    "react": "19.2.9"
   },
   "allowScripts": {
-    "@zenbu-labs/pixel@0.3.17": true
+    "@zenbu-labs/pixel@0.4.11": true
   }
 }

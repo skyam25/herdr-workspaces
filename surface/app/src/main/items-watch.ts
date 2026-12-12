@@ -89,6 +89,9 @@ export class ItemsWatcher {
           if (!existsSync(dir)) this.fallBack(sessionId, entry);
         });
         entry.watcher.on('error', () => this.fallBack(sessionId, entry));
+        // A write during fs.watch startup can precede the first event on macOS.
+        // Recheck once using the same cancellable debounce as a native event.
+        this.changed(sessionId, entry);
         return;
       } catch {
         // The folder went away between the check and the watch, so poll.

@@ -14,5 +14,6 @@ export async function commands(kind, machine, cwd) {
   if (kind !== "claude") return commandList(kind);
   const k = `${machine ?? ""}|${cwd ?? ""}`;
   if (!cache.has(k)) cache.set(k, exec("sh", ["-c", SCAN, "scan", cwd ?? ""], { on: machine }).then((r) => scanned(r.stdout)).catch(() => []));
+  if (cache.size > 32) cache.delete(cache.keys().next().value);
   return commandList(kind, await cache.get(k));
 }

@@ -240,6 +240,7 @@ export function createCompanionServer(opts: CompanionServerOptions): CompanionSe
       const finish = () => {
         clearTimeout(timer);
         set.delete(finish);
+        if (!set.size) waiters.delete(sessionId);
         req.socket.off('close', finish);
         touch();
         resolve(pending(sessionId));

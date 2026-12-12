@@ -23,12 +23,18 @@ async function keepOn(address) {
 
 export function sweep() {
   const ready = new Set(machines().filter((m) => m.layout === "ready").map((m) => m.name ?? ""));
-  const have = new Set(panes().map((p) => p.pane));
-  const own = new Set(panes().map((p) => p.terminal).filter(Boolean));
+  const list = panes();
+  const have = new Set(list.map((p) => p.pane));
+  const own = new Set(list.map((p) => p.terminal).filter(Boolean));
 
-  for (const k of terminals()) {
+  const live = terminals().filter((k) => k.state === "live" && k.labels?.[LABEL]);
+  const parked = new Set(live.map((k) => k.address));
+  // A terminal can disappear entirely between sweeps. A later sighting
+  // must start a new pair of consecutive missing-pane observations.
+  for (const address of missing) if (!parked.has(address)) missing.delete(address);
+  for (const address of kept) if (!parked.has(address)) kept.delete(address);
+  for (const k of live) {
     const chat = k.labels?.[LABEL];
-    if (!chat || k.state !== "live") { kept.delete(k.address); continue; }
 
     const machine = k.address.includes("/") ? k.address.split("/")[0] : "";
     if (!ready.has(machine) || have.has(chat) || own.has(k.address)) {

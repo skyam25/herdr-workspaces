@@ -36,8 +36,6 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-features', 'FedCm');
 
-guardCellZoom(require(path.join(__dirname, 'node_modules/@zenbu-labs/pixel/dist/scale.js')).CellZoomFollower);
-
 const audioOnly = (kinds) => kinds.every((kind) => kind === 'audio');
 
 /*
@@ -82,6 +80,7 @@ function adoptPanelWindow(options) {
   // Keep scrolling on each pane's own terminal wheel events (see surface/run.sh).
   if (!process.env.NATIVE_SCROLL_HELPER) process.env.NATIVE_SCROLL_HELPER = '/dev/null';
   const { createRoot } = require('@zenbu-labs/pixel');
+  guardCellZoom(require(path.join(__dirname, 'node_modules/@zenbu-labs/pixel/dist/scale.js')));
   settleHover(require(path.join(__dirname, 'node_modules/@zenbu-labs/pixel/dist/web/input.js')).PageInput);
   const root = createRoot({
     name: 'Agent Brief',

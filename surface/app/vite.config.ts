@@ -1,14 +1,14 @@
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-import { excalidrawFonts } from './scripts/excalidraw-assets.ts';
+import { excalidrawFonts, excalidrawPageHide } from './scripts/excalidraw-assets.ts';
 
 const outDir = resolve(import.meta.dirname, 'out/renderer');
 
 export default defineConfig({
   root: resolve(import.meta.dirname, 'src/renderer'),
   base: './',
-  plugins: [react(), excalidrawFonts(outDir)],
+  plugins: [react(), excalidrawPageHide(), excalidrawFonts(outDir)],
   build: {
     outDir,
     emptyOutDir: true,

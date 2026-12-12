@@ -4,10 +4,17 @@
 
 const MAX_ZOOM_STEP = 1.5;
 
-function guardCellZoom(CellZoomFollower) {
-  const followed = CellZoomFollower.prototype.ratio;
-  CellZoomFollower.prototype.ratio = function ratio(info) {
+function guardCellZoom({ PageScaler, CellZoomFollower }) {
+  // Pixel 0.4 also handles moves between displays here. A real display
+  // change updates scale and must keep its ratio, including 1x to 2x.
+  const proto = (PageScaler ?? CellZoomFollower)?.prototype;
+  const method = PageScaler ? 'resized' : 'ratio';
+  const followed = proto?.[method];
+  if (typeof followed !== 'function') return;
+  proto[method] = function guardedResize(info) {
+    const before = this.scale;
     const result = followed.call(this, info);
+    if (this.scale !== before) return result;
     return result !== null && (result > MAX_ZOOM_STEP || result < 1 / MAX_ZOOM_STEP) ? null : result;
   };
 }

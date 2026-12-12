@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import { runDir } from './test/temp-run';
+import { runDir } from './test/temp-run.ts';
 
 export default defineConfig({
   test: {

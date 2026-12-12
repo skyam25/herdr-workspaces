@@ -13,8 +13,8 @@ interface Pending {
 export class RendererBridge {
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
-  private readyPromise!: Promise<void>;
-  private markReady!: () => void;
+  private loaded = false;
+  private readonly waiting = new Set<(loaded: boolean) => void>();
 
   constructor(private readonly contents: () => WebContents | undefined) {
     this.reset();
@@ -27,13 +27,13 @@ export class RendererBridge {
       p.reject(new BoardError('unavailable', 'panel reloaded'));
       this.pending.delete(id);
     }
-    this.readyPromise = new Promise((resolve) => {
-      this.markReady = resolve;
-    });
+    this.loaded = false;
+    for (const finish of this.waiting) finish(false);
   }
 
   ready(): void {
-    this.markReady();
+    this.loaded = true;
+    for (const finish of this.waiting) finish(true);
   }
 
   async request<K extends BoardOpName>(
@@ -41,12 +41,21 @@ export class RendererBridge {
     args: BoardOps[K]['args'],
     timeoutMs = 20_000,
   ): Promise<BoardOps[K]['result']> {
-    const waited = await Promise.race([
-      this.readyPromise.then(() => true),
-      new Promise<false>((r) => setTimeout(() => r(false), timeoutMs)),
-    ]);
+    // Timed-out callers must detach even if the renderer never becomes ready.
+    if (!this.loaded) {
+      const ready = await new Promise<boolean>((resolve) => {
+        const finish = (loaded: boolean) => {
+          clearTimeout(timer);
+          this.waiting.delete(finish);
+          resolve(loaded);
+        };
+        const timer = setTimeout(() => finish(false), timeoutMs);
+        this.waiting.add(finish);
+      });
+      if (!ready || !this.loaded) throw new BoardError('unavailable', 'panel is not ready');
+    }
     const wc = this.contents();
-    if (!waited || !wc || wc.isDestroyed()) throw new BoardError('unavailable', 'panel is not ready');
+    if (!wc || wc.isDestroyed()) throw new BoardError('unavailable', 'panel is not ready');
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -54,7 +63,13 @@ export class RendererBridge {
         reject(new BoardError('unavailable', `panel did not answer ${op} in ${timeoutMs} ms`));
       }, timeoutMs);
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
-      wc.send(CH.request, { id, op, args });
+      try {
+        wc.send(CH.request, { id, op, args });
+      } catch (error) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(error);
+      }
     });
   }
 

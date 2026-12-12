@@ -57,6 +57,8 @@ const FOOTER_H = 26;
 const MARGIN = 20;
 const STEP = 1.25;
 const MAX_SCALE = 8;
+// Each text preview can hold 400,000 characters in the shared mod engine.
+const CACHE_FILES = 6;
 
 const readJson = async (path) => {
   const raw = await readTextFile(path).catch(() => null);
@@ -115,12 +117,22 @@ export default class FileViewer extends View {
   }
 
   async close() {
+    this.closed = true;
+    this.content.clear();
     this.editor?.release();
     this.editor = null;
+    this.strip.release();
     this.watchPending?.cancel();
     if (checking()) return;
     const paneId = this.myPaneId();
     if (!paneId) return;
+    const all = shared(SHARED_TABS);
+    // Keep persisted tabs on a reload or quit while the layout still has a viewer.
+    if (all?.[this.tabId]?.seq === this.lastSharedSeq && !panes().some((p) => p.tab === this.tabId && p.mod === "hws-view")) {
+      const next = { ...all };
+      delete next[this.tabId];
+      setShared(SHARED_TABS, next);
+    }
     try {
       const file = panesFile();
       const raw = await readTextFile(file).catch(() => null);
@@ -190,10 +202,12 @@ export default class FileViewer extends View {
       await exec("mkdir", ["-p", dataDir()]).catch(() => {});
       await this.readInbox(cx);
       try {
-        for (;;) {
+        while (!this.closed) {
           this.watchPending = watchFolder(dataDir());
           const changed = await this.watchPending;
-          if (changed.length > 0) await this.readInbox(cx);
+          if (this.closed) break;
+          if (!changed.length) await cx.sleep(1000);
+          await this.readInbox(cx);
         }
       } catch { /* watch ended on close */ }
     });
@@ -201,12 +215,8 @@ export default class FileViewer extends View {
 
   listenCommands(cx) {
     cx.spawn(async (cx) => {
-      let pending = null;
       for (;;) {
-        pending ??= nextCommand();
-        const cmd = await Promise.race([pending, cx.sleep(5000)]);
-        if (cmd === undefined) continue;
-        pending = null;
+        const cmd = await nextCommand();
         if (cmd === "focus") {
           this.handle.focus();
           cx.notify();
@@ -222,7 +232,7 @@ export default class FileViewer extends View {
   async readInbox(cx) {
     const data = await readJson(inboxFile(this.tabId));
     // An inbox can outlive its pane, even when the tab stays open.
-    if (!data?.pane || data.pane !== this.myPaneId() || data.tab !== this.tabId) return;
+    if (this.closed || !data?.pane || data.pane !== this.myPaneId() || data.tab !== this.tabId) return;
     if (!data.seq || data.seq <= this.lastInboxSeq) return;
     this.lastInboxSeq = data.seq;
     const files = Array.isArray(data.files) ? data.files : [];
@@ -302,7 +312,12 @@ export default class FileViewer extends View {
   loadActive(cx, force = false) {
     const path = this.active;
     if (!path) return;
+    const request = this.request = {};
     if (!force && this.content.has(path)) {
+      const cached = this.content.get(path);
+      this.content.delete(path);
+      this.content.set(path, cached);
+      this.loadingPath = null;
       this.syncEditor();
       return;
     }
@@ -318,8 +333,10 @@ export default class FileViewer extends View {
       } catch (e) {
         loaded = { kind: "error", message: String(e?.message ?? e) };
       }
-      if (!this.tabs.some((tab) => tab.path === path)) return;
+      if (this.closed || request !== this.request || this.active !== path) return;
+      this.content.delete(path);
       this.content.set(path, loaded);
+      if (this.content.size > CACHE_FILES) this.content.delete(this.content.keys().next().value);
       if (this.loadingPath === path) this.loadingPath = null;
       if (this.active === path) this.syncEditor();
       cx.notify();

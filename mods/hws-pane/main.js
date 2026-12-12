@@ -29,6 +29,7 @@ const BOARDS_SLOW_MS = 60000;
 let lastSwap = 0;
 let lastSweep = 0;
 let lastBoards = 0;
+let lastBoardCheck = 0;
 let boardsJson = "";
 let boardsTerminals = "";
 let resuming = false;
@@ -43,11 +44,15 @@ const capital = (word) => word.charAt(0).toUpperCase() + word.slice(1);
 // One header copy reads the list, and shared state carries it to the others.
 // A window opens and closes with its host terminal, so the slow timer only catches the rest.
 async function refreshBoards() {
+  // Every mounted header ticks, including headers in inactive tabs. Only the
+  // first needs to copy the full terminal list from Herdr.
+  const now = Date.now();
+  if (now - lastBoardCheck < BOARDS_MS / 2) return;
+  lastBoardCheck = now;
   const live = terminals().filter((x) => x.state === "live").map((x) => x.address).join();
-  const sinceLast = Date.now() - lastBoards;
-  if (sinceLast < BOARDS_MS / 2 || (live === boardsTerminals && sinceLast < BOARDS_SLOW_MS)) return;
+  if (live === boardsTerminals && now - lastBoards < BOARDS_SLOW_MS) return;
   boardsTerminals = live;
-  lastBoards = Date.now();
+  lastBoards = now;
   let r;
   try { r = await hws(["surface", "list"]); } catch { return; }
   if (r.code !== 0 || r.stdout === boardsJson) return;
@@ -65,6 +70,7 @@ async function resumeBoard(board) {
     toast({ title: `${capital(kindOf(board.type))} didn't open`, body: plainError(e), level: "error" });
   }
   resuming = false;
+  lastBoardCheck = 0;
   lastBoards = 0;
   refreshBoards();
 }
@@ -139,14 +145,11 @@ export default class Pane extends View {
     // The boards list pauses while the window is hidden and catches up on the first tick after.
     everyWhileShown(cx, BOARDS_MS, () => { refreshBoards(); });
 
-    // A short wait lets a reloaded build exit at its next cx use.
+    // Herdr cancels this wait on reload. Racing a timer repeatedly against the
+    // same pending command would retain a callback per tick in every idle header.
     cx.spawn(async (cx) => {
-      let cmd = null;
       for (;;) {
-        cmd ??= nextCommand();
-        const c = await Promise.race([cmd, cx.sleep(5000)]);
-        if (c === undefined) continue;
-        cmd = null;
+        const c = await nextCommand();
         const self = this.me();
         if (c !== "toggle" || !self?.focused) continue;
 

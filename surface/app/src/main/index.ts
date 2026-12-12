@@ -967,6 +967,7 @@ export async function start(env: NodeJS.ProcessEnv, host?: WindowHost) {
 
   const dispose = () => {
     nativeTheme.off('updated', themeChanged);
+    bridge.reset();
     outputWatch.clear();
     surfaceHost?.stop();
     void reviewWeb?.close();
