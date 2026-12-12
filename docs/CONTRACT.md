@@ -21,7 +21,7 @@ Shared interfaces for the four parts. Change this file only through the lead.
 - The workspace owns the artifact. The terminal that opened a surface owns the reply.
 - A surface knows its workspace and its terminal, and never guesses either.
 - If the owning terminal has ended, Done acts like standalone.
-- Done writes the artifact, delivers it, and collapses the surface pane.
+- Done writes the artifact. Successful delivery closes the window or pane. Standalone surfaces stay open for edits.
 - The manifest lives until its workspace closes. Kept artifacts outlive the manifest.
 - Work stays while a window, a live owner terminal, Save or Keep holds it. See [Lifetime](#lifetime).
 - A closed throwaway leaves a retired record, unless the user chose Trash.
@@ -125,6 +125,9 @@ Standalone surfaces with no workspace use the workspace id `standalone`.
 | `agents[].folder` | Where the session started, so `claude --resume` works there. Null when unknown, and the transcript is then looked up under the workspace folder |
 | `agents[].transcript` | The transcript's absolute path, when it is not where `folder` puts it. Absent otherwise |
 | `agents[].dropped` | `true` once `hws agent remove` took the session out of what the workspace counts. The entry stays, so a later `hws register` of the same session leaves it out. `hws agent add` clears it |
+| `surfaces[].spaceId`, `surfaces[].tabId` | The original Herdr space and tab, when known. Pop in follows the live owner if it moves |
+| `surfaces[].recipient` | The agent tool, foreground PID and registered Claude session ID when known. A missing or changed identity prevents delivery |
+| `surfaces[].originPane` | The pane selected when a standalone surface opened, if known. This records placement only and never authorizes delivery |
 | `surfaces[].file` | The file a note or page shows, or the drawing a reopened sketch started from. Absent otherwise |
 | `surfaces[].reopens` | On a reopened sketch, the id of the artifact its next Done bundle replaces. Absent otherwise |
 | `surfaces[].saved` | True once `hws surface save` saved it. Absent otherwise |
@@ -223,17 +226,19 @@ When `HC_SESSION` names a Herdr core other than `default` and `HWS_HOME` is not 
 | `hws output add --title T (--path P \| --url U) [--status drafting\|ready]` | Declares a deliverable in the calling agent's outputs file, as Agent Brief's `declare_output` does. In a kept workspace it also tracks the file or link as an artifact. See [Declaring an output](#declaring-an-output) |
 | `hws output touch --path P [--origin created\|edited]` | Records a document the calling agent wrote as a `detected` output, as Agent Brief's write hook did. The plugin's write hook runs it, and `hws --help` leaves it out. See [Recording a write](#recording-a-write) |
 | `hws outline new TITLE... [--target P] [--path X.outline.md] [--kind document\|page] [--terminal T]` | Writes a new outline file and prints its path on the first line. Needs no surface. See [Outlines](#outlines) |
-| `hws surface open --type board\|note\|page [--title X] [--file F] [--terminal T [--beside-pane P --space S] \| --standalone] [--in-pane \| --window]` | Starts the host and records the surface. The title is `--title` on one line, else the file name, else the type. A board or note opens in its own window and a page splits a pane beside T. `--window` and `--in-pane` choose the place, and both together exit 2. For an agent flipped to Chat, `hws` reads the chat pane from T's `herdr.chat` label and finds the space as `hws todo` does, then from the tab T was recorded in. `--beside-pane` and `--space` name the pane P and space S outright, and fail unless T's `herdr.chat` label equals P. One file is one surface per workspace. A file already open in a pane gets the focus, and one already open in a window is raised, whatever the flags say. The result then has `focused: true`, and `raised` for a window. A file whose window is closed starts again on the same data in the place the flags or the default give. A `--file` that is a local path must exist, or the command exits 1 with `no file at PATH. Write it first, then open it` and opens nothing |
+| `hws surface open --type board\|note\|page [--title X] [--file F] [--terminal T [--beside-pane P --space S] \| --standalone] [--in-pane \| --window]` | Starts the host and records the surface. The title is `--title` on one line, else the file name, else the type. New surfaces open in their own windows. Use `--in-pane` to split beside T or open a standalone tab. `--window` and `--in-pane` choose the place, and both together exit 2. For an agent flipped to Chat, `hws` reads the chat pane from T's `herdr.chat` label and finds the space as `hws todo` does, then from the tab T was recorded in. `--beside-pane` and `--space` name the pane P and space S outright, and fail unless T's `herdr.chat` label equals P. One file is one surface per workspace. A shell or unidentified process provides placement only and opens a standalone surface. A conflicting recipient returns `focused: false` and `warning` without raising the other session’s window. A mode conflict asks the person to switch in the editor. A matching file already open in a pane gets the focus, and one already open in a window is raised, whatever the flags say. The result then has `focused: true`, and `raised` for a window. A file whose window is closed starts again on the same data in the place the flags or the default give. A `--file` that is a local path must exist, or the command exits 1 with `no file at PATH. Write it first, then open it` and opens nothing |
 | `hws surface open --type board (--artifact A \| --file F) [--title X] [--terminal T [--beside-pane P --space S] \| --standalone] [--in-pane \| --window]` | Reopens a finished sketch on a board. A is a board artifact in an open workspace, and F is an `.excalidraw` file. F inside a board artifact's bundle reopens that artifact. The surface lives in the artifact's workspace, else the caller's, tied to T as any surface is, and records `reopens` and `file`. The title defaults to the artifact's title, else the file name without `.excalidraw`. See [Reopened sketches](#reopened-sketches) |
-| `hws review FILE\|ARTIFACT [--title X] [--terminal T] [--window]` | Opens an `.html` or `.md` file as a page beside T, default `$HC_TERMINAL_ID`, as `hws surface open --type page --file F --terminal T --in-pane` does. `--window` opens it in its own window. ARTIFACT is the id of a `file` artifact or of a feedback round. A kept workspace first tracks an untracked file where it sits, as `--in-place` does, except an `.outline.md` or `.feedback.md` file, which is never tracked. An `.outline.md` file opens in Write's outline view. Prints the surface with `file` and `artifact`, the tracking artifact's id or null. The text tells the agent to end the turn, or says that the page is already open in a pane or window with no agent attached. Never opens standalone |
-| `hws ask [--title X] [--file Q.json] [--terminal T] [--window]` | Opens a round of questions beside T, default `$HC_TERMINAL_ID`, in a pane like `hws review`, or in its own window with `--window`. Reads the round from `--file`, else from stdin. The title defaults to `Questions`. A bad round exits 2 and names the field. Prints the surface with `asked`, `kept` and `dropped`, and text that tells the agent to end the turn and says how many answers stayed and left. See [Questions](#questions). Never opens standalone |
+| `hws review FILE\|ARTIFACT [--title X] [--terminal T] [--in-pane \| --window]` | Opens an `.html` or `.md` file in a review window tied to T, default `$HC_TERMINAL_ID`. Use `--in-pane` to split beside T. ARTIFACT is the id of a `file` artifact or of a feedback round. A kept workspace first tracks an untracked file where it sits, as `--in-place` does, except an `.outline.md` or `.feedback.md` file, which is never tracked. An `.outline.md` file opens in Write's outline view. Prints the surface with `file` and `artifact`, the tracking artifact's id or null. A recipient conflict returns a warning. An active note requires Switch to Review. Only a matching review tells the agent to end the turn. Requires a verified agent |
+| `hws view FILE... [--terminal T] [--in-pane \| --window] [--raw]` | Opens one or more local files inside Herdr. `.html`/`.htm` files open in the interactive page review surface (unless `--raw`), glued to T (default `$HC_TERMINAL_ID`) or standalone when no terminal is present, in a window unless `--in-pane` is given. Images, Markdown, PDFs, Office docs and text/code files open in the reusable tabbed `hws-view` pane beside T (or the focused pane), adding tabs to an already-open `hws-view` pane in that tab. Prints `{files, pages, viewer}` |
+| `hws ask [--title X] [--file Q.json] [--terminal T] [--in-pane \| --window]` | Opens a questions window tied to T, default `$HC_TERMINAL_ID`. Use `--in-pane` to split beside T. Reads the round from `--file`, else from stdin. The title defaults to `Questions`. A bad round exits 2 and names the field. Prints the surface with `asked`, `kept` and `dropped`, and text that tells the agent to end the turn and says how many answers stayed and left. See [Questions](#questions). Requires a verified agent |
+| `hws surface mode --id S --to note\|page` | Internal command for the Markdown editor. After saving pending edits, changes how Done files the work in place, keeping the draft, host and recipient |
 | `hws surface focus --id S` | Shows the surface's owning terminal, or its chat pane when flipped, and brings Herdr forward. Fails when that terminal has ended |
-| `hws surface list` | Windows and drafts, oldest first, as `[{id,type,title,terminal,workspace,open,saved,expiresAt}]`. Leaves out a closed window with no work, no Save and no live owner |
+| `hws surface list` | Windows and drafts, oldest first, as `[{id,type,title,terminal,tabId,workspace,open,saved,expiresAt}]`. Leaves out a closed window with no work, no Save and no live owner |
 | `hws surface save --id S [--workspace W] [--off]` | Saves a surface from expiry. See [Lifetime](#lifetime) |
 | `hws surface resume --id S` | Brings an open window forward, or starts a closed one again on the same id, data and file |
 | `hws surface pop --id S [--to window\|pane]` | Moves a surface between a pane and its own window, and picks the other place without `--to`. Prints `{id,shown,moved}` with `host` or `pane`. See [Pop out and pop in](#pop-out-and-pop-in) |
 | `hws surface discard --id S` | Moves a draft's data to the Trash and drops its record. Fails while the window is open |
-| `hws surface done --id S --bundle DIR` | Moves DIR under the workspace's `artifacts` place, records it with status `current`, delivers, closes the pane. Fails and leaves DIR when another writer owns that place. See [Delivery on Done](#delivery-on-done) |
+| `hws surface done --id S --bundle DIR` | Moves DIR under the workspace's `artifacts` place and records it with status `current`. Successful delivery closes the pane or window. Standalone surfaces keep their record. Fails and leaves DIR when another writer owns that place. See [Delivery on Done](#delivery-on-done) |
 | `hws surface socket [--terminal T] [--title X]` | Prints the socket of that terminal's surface. Agents drive a surface with `hws surface cli` |
 | `hws surface cli [--terminal T] [--title X] [--type board\|note\|page] -- VERB [ARGS...]` | Runs the surface's copy of the Agent Brief CLI on the newest open surface of T that matches, as that surface's stand-in session. See [Surface CLI](#surface-cli) |
 | `hws surface move --id S --workspace W` | Moves a surface's record and data folder to W and keeps its id. W `standalone` takes it out of every workspace. An open window ends and starts again on the moved data, and its drafts link into W's drafts place. A `questions` surface keeps no drafts, so it gets no folder there. Prints `{id,from,workspace,moved,restarted}`. Fails on a surface in a pane, an archived W and an unknown W. A surface already in W prints `moved: false` |
@@ -266,8 +271,8 @@ When `HC_SESSION` names a Herdr core other than `default` and `HWS_HOME` is not 
 1. The host writes a bundle folder with `prompt.md` and any `images/`.
 2. It calls `hws surface done --id S --bundle DIR`.
 3. `hws` moves the bundle under the workspace's `artifacts` place and rewrites paths inside `prompt.md` to the new location. A bundle from an unsaved surface is a round-trip and lands under the state root in a kept workspace. See [Lifetime](#lifetime).
-4. For a glued surface whose terminal is live, `hws` runs `hc send T "<prompt.md text>"`, drops the surface's record, then runs `herdr-app do pane.close --pane P` and `herdr-app do pane.focus --terminal T`.
-5. For standalone, or a terminal that ended, `hws` records the artifact and prints `{"standalone":true,"artifact":"...","link":"@..."}`. The host then shows Open terminal and Copy link. A surface in a pane keeps its record, so the file opens to the same pane and a second press files a second bundle. A board in its own window loses its record.
+4. Before sending, `hws` checks that the original agent tool and foreground PID still match, including the registered session for Claude when known. If it cannot verify the recipient, it keeps the work and offers standalone actions. For a verified owner, `hws` runs `hc send T "<prompt.md text>"`. On success it drops the surface record and returns focus to the terminal or its chat. The pane or window closes.
+5. For standalone, or a terminal that ended, `hws` records the artifact and prints `{"standalone":true,"artifact":"...","link":"@..."}`. The host then shows Open terminal and Copy link. The pane or window keeps its record, so a later edit can file another bundle. If delivery fails or the terminal has ended, the record drops its terminal so a later Copy link cannot retry delivery.
 
 `prompt.md` names Herdr as the place and names only `hws` commands. The text comes from `surface/app/src/server/bundle.ts` and the prompt helpers in `surface/app/src/shared/`.
 
@@ -829,13 +834,13 @@ Herdr resends a pane's whole image for each change to the page, so a surface in 
 
 ## Own window
 
-`hws surface open` shows a board or a note in an ordinary window that other windows can cover, and a page too with `--window`. It sets `HWS_SURFACE_WINDOW=1` and `HWS_SURFACE_OWNER`, a label naming the owning terminal, and starts the host with `hc run --bg` in a terminal with no pane. The window draws the page directly, with no Pixel stream. The surface record has `pane: null`, `host`, that terminal's address, and `file` when the surface shows one.
+New sketches, notes, review pages and questions open in ordinary windows by default. `hws` sets `HWS_SURFACE_WINDOW=1` and `HWS_SURFACE_OWNER`, a label naming the owning terminal, and starts the host with `hc run --bg` in a terminal with no pane. The window draws the page directly, with no Pixel stream. The surface record has `pane: null`, `host`, that terminal's address, and `file` when the surface shows one.
 
-Closing the window quits the host. A closed window with a drawing, comments, a note or an answer stays in the manifest as a draft, with its data folder. A reopened sketch's drawing and comments count only once the host has deleted `seeded.json`. A closed window with no work stays parked while its owner lives. [Lifetime](#lifetime) says when each goes. Done delivers, shows the owning terminal and closes the window. Closing the workspace kills the host and moves drafts to the Trash.
+Closing a window ends its client after saving pending edits. A closed window with a drawing, comments, a note or an answer stays in the manifest as a draft, with its data folder. A reopened sketch's drawing and comments count only once the host has deleted `seeded.json`. A closed window with no work stays parked while its owner lives. [Lifetime](#lifetime) says when each goes. Done delivers, shows the owning terminal and closes the window. Closing the workspace kills the host and moves drafts to the Trash.
 
 A running host raises its window on `POST /open`. The Window menu's Keep on Top floats it on request.
 
-On macOS the host runs as Herdr Surfaces. `surface/window-app.sh` builds `surface/node_modules/.herdr-surfaces/Herdr Surfaces.app` on first use, from Pixel with Herdr's icon, no `LSUIElement` and a local signature. A new Pixel version rebuilds it. Its windows get a Dock icon and show in Cmd-Tab and App Exposé, in their own group beside Herdr, because macOS groups windows by process. A window stays on the Space it opened on. A failed build falls back to Pixel, whose window has no Dock icon.
+On macOS the host runs as Herdr Surfaces. `surface/window-app.sh` builds `surface/node_modules/.herdr-surfaces/Herdr Surfaces.app` on first use, from Pixel with Herdr's icon, no `LSUIElement` and a local signature. A new Pixel version rebuilds it. All windows under the same `HWS_HOME` share one Electron process, one Dock icon and one Cmd-Tab and App Exposé group beside Herdr. Each detached terminal runs `surface/window-client.cjs` and holds a private socket connection to the app. The app routes commands by window and keeps separate browser sessions, data folders and surface sockets. It quits after the last client closes. A window stays on the Space it opened on. A failed build falls back to Pixel, whose window has no Dock icon.
 
 | Where | Shows | Action |
 |---|---|---|
@@ -849,7 +854,7 @@ On macOS the host runs as Herdr Surfaces. `surface/window-app.sh` builds `surfac
 
 ## Pop out and pop in
 
-A surface keeps its id, data folder, title, file and owning terminal when it moves. One host runs per surface, because both places share a socket and a browser data folder, so a move ends the old host before it starts the new one.
+A surface keeps its id, data folder, title, file and owning terminal when it moves. A move ends the old client or pane host before reusing its surface socket and data folder. Other windows stay open.
 
 | Control | Where | Runs |
 |---|---|---|
@@ -875,7 +880,7 @@ The move menu opens upward and reads `hws surface targets --id S`. It lists Sugg
 | Move | Steps |
 |---|---|
 | To a window | Closes the pane. Waits up to 3 s for the pane's terminal to end, then runs `hc kill` and waits 2 s more. Starts the window host and writes `pane: null`, `host` and `pid` |
-| To a pane | Finds the place first, so a failure leaves the window open. A live owner gets a split to the right of its pane, or of its chat pane when flipped. An ended owner or a standalone surface gets a tab named after the title. Then it ends the window's host the same way, starts the pane host, writes `pane` and `pid`, and removes `host` |
+| To a pane | Finds the place first, so a failure leaves the window open. A live owner gets a split to the right of its pane, or of its chat pane when flipped. A standalone surface returns beside its recorded pane if still listed in the original tab. Otherwise, a standalone surface or one whose owner ended gets a new tab in the original space when available, or the selected space. Then it ends the window's host the same way, starts the pane host, writes `pane` and `pid`, and removes `host`. The new pane gets focus |
 | Already there | Focuses the pane or raises the window, and prints `moved: false`. A closed window starts again |
 
 | Exit | Message |
@@ -1154,10 +1159,15 @@ Each region of the `hws` layout has one job.
 | Tab bar | Switch tabs, open Tasks, toggle the right panel | `hws-tabs`, with Tasks and Workspace, a divider, then Outputs, Files, Changes. A tab nobody named, or one named after its program, reads its agent's title |
 | Pane header | Act on this agent | `hws-pane` `+`, always visible on agent and chat panes |
 | Chat composer | Act on this agent while typing | The same menu, plus Attach file |
-| Own window, or a pane beside the agent | Do the work | Boards and notes in their own window, pages in a pane. Pop out and Pop in move one between the two |
+| Own window, or a pane beside the agent | Do the work | New surfaces open in their own windows. Pop out and Pop in move one between the two |
 | Board | Plan and dispatch work | Full-width kanban, `hws-work` with `{"view":"tasks"}`. One Board space per workspace. A plain space has none |
 | Right panel | See what the work produced | Files, Changes, Outputs |
 | Workspace panel | Read and keep the workspace's context | `hws-panel`, a pane beside the terminal. The top bar's Workspace button, the sidebar row's panel icon and `mod.open:hws-panel` toggle it. The sidebar row's right-click menu opens it |
+| Viewer pane & link handler | View images, HTML, Markdown, PDFs, Office docs and code in Herdr | `hws-view`, opened by Cmd-clicking matching file paths in any terminal (`link_handlers` on `hws.json`), by `hws view FILE...`, by clicking non-page files in Outputs, or via Command Palette (`Open file in Viewer`). HTML opens in the interactive page review surface; other files open as tabs in one reusable pane per tab |
+
+Viewer remembers the terminal that most recently opened each file. Review uses that terminal only while it is available in the same tab, including in Chat. Files opened with the picker and files whose owners have left the tab open standalone reviews.
+
+For Chat, `hws view` uses the `herdr.tab` label or the agent's recorded tab. If the specified terminal or its tab cannot be located, the command fails. A CLI request for an existing Viewer names both its tab and pane so a replacement pane ignores the old request.
 
 ### Workspace panel: `hws-panel`
 
@@ -1202,7 +1212,7 @@ Reads, on each `hws list` refresh:
 | `[card:ID]` chip | Shows the Board, then opens `hws-work` with `{view:"todo",space,id}` as a dialog |
 | `[session:ID]` chip | Focuses the terminal recorded with that session while it lives. Otherwise `tab.new` in this space running `claude --resume ID`, in the workspace folder unless the caller names the session's own |
 | `[commit:SHA]` chip | Copies the sha with `pbcopy` |
-| `[artifact:ID]` and `[file:PATH]` chips | A `.md`, `.markdown`, `.html` or `.htm` file opens in the companion with `hws surface open --type page`, beside T when there is one and `--standalone` otherwise, so it can take comments. A board reopens on a board for editing with `hws surface open --type board --artifact A`, with `--terminal T` and the chat pane flags as a page gets them, or `--standalone`. When hws answers that the sketch has no drawing to reopen, the board opens its `comments.md`, or its sketch in the default app when it has none. Any other failure shows hws's message. Another Done bundle opens the first it has of `review.md`, `annotations.md`, `comments.md` and `prompt.md`. A file already open there gets the focus. Anything else goes to macOS `open`. A file path is relative to the workspace folder |
+| `[artifact:ID]` and `[file:PATH]` chips | A `.md`, `.markdown`, `.html` or `.htm` file opens in the companion with `hws surface open --type page`, tied to T when there is one and `--standalone` otherwise, so it can take comments. A board reopens on a board for editing with `hws surface open --type board --artifact A`, with `--terminal T` and the chat pane flags as a page gets them, or `--standalone`. When hws answers that the sketch has no drawing to reopen, the board opens its `comments.md`, or its sketch in the default app when it has none. Any other failure shows hws's message. Another Done bundle opens the first it has of `review.md`, `annotations.md`, `comments.md` and `prompt.md`. A file already open there gets the focus. Anything else goes to macOS `open`. A file path is relative to the workspace folder |
 | Artifact title and Open | Run the `[artifact:ID]` action. A `file` artifact is the page itself, so its row opens the page |
 | Dragging an artifact title | Drops its path into a terminal, the same path Copy for Claude gives. A link has no drag |
 | `N feedback` on an artifact row | Shown when rounds name the artifact in `reviewOf`. Unfolds them beneath the row, newest first |
@@ -1270,7 +1280,7 @@ A flipped agent has no pane, and `herdr-app ls` does not list chat panes. Mods f
 2. Find the live terminal in `terminals()` whose `herdr.chat` label equals that pane.
 3. Its tab is the pane's `tab`. Its space is the entry in `spaces()` that holds that tab.
 
-`hws surface open --terminal T --beside-pane P --space S` opens a board or note in its own window and splits a page beside P. It fails unless T's `herdr.chat` label equals P. On Done, `hws` reads T's `herdr.chat` label again. It focuses that pane when the label is set and the terminal otherwise.
+`hws surface open --terminal T --beside-pane P --space S` opens a window tied to the chat at P. Use `--in-pane` to split beside P. It fails unless T's `herdr.chat` label equals P. On Done, `hws` reads T's `herdr.chat` label again. It focuses that pane when the label is set and the terminal otherwise.
 
 An agent calling `hws` knows neither P nor S, so `--terminal T` alone works too. `hws` takes P from T's `herdr.chat` label. It takes S from T's `herdr.space` label, else from a `where` label that matches one space name, else from the space that holds the tab T was recorded in. With no space it fails and asks for both flags.
 
@@ -1347,13 +1357,13 @@ Outputs lists each agent's outputs under the agent's Herdr title or its folder's
 |---|---|
 | Declared | First, newest first. Each row shows the file name, `kind` and age |
 | Touched | A folded `Touched (N)` row after the declared rows. Unfolded, it lists the `detected` records newest first, each with `created` or `edited`, the write count, such as `created · 3 writes`, and age |
-| Click | A local `.html`, `.htm` or `.md` output opens beside its agent with `hws surface open --type page`. The click shows the agent's tab and focuses the surface. A second click on the same output returns to that surface while its pane lives. Anything else goes to macOS `open` |
+| Click | A local `.html` or `.htm` output opens in a window tied to its agent with `hws surface open --type page`. A second click raises that window or focuses its pane if popped in. Other local files open in Viewer and URLs open in the browser |
 | Drag | Dragging a file output's row into a terminal types its absolute path there |
 | `···` or right-click | Shows the row's actions on a line below it. One row shows actions at a time, and a second press hides them |
 
 | Action | Shown for | Does |
 |---|---|---|
-| Review | `.html`, `.htm` and `.md` | What a click does |
+| Review | `.html`, `.htm`, `.md`, `.markdown` and `.mdx` | Opens a page for feedback. A normal Markdown row click opens Viewer |
 | Open as note | `.md` and `.markdown` | `hws surface open --type note --file F --terminal T`, with `--beside-pane` and `--space` for a flipped agent |
 | Copy path | Files | Copies the absolute path with `pbcopy`. On Linux it uses `wl-copy` under Wayland when installed, and `xclip` otherwise |
 | Copy link | Links | Copies the link |

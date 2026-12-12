@@ -305,7 +305,7 @@ export interface InitInfo {
 }
 
 export type SurfaceType = 'board' | 'note' | 'page' | 'questions';
-export type SurfaceAction = 'terminal' | 'link' | 'owner' | 'pop';
+export type SurfaceAction = 'terminal' | 'link' | 'owner' | 'pop' | 'switch-mode';
 
 /** What the surface's Done area shows. */
 export interface SurfaceState {
@@ -315,7 +315,11 @@ export interface SurfaceState {
   sessionId: string;
   /** No terminal waits for this surface, so it offers Open terminal and Copy link. */
   standalone: boolean;
-  /** Names the terminal this surface belongs to, for a surface shown apart from it. */
+  /** A Markdown file uses the same editor in Note and Review. */
+  markdown?: boolean;
+  /** Short address next to Done, including in a pane. */
+  terminal?: string;
+  /** Full label for the window’s owner. */
   owner?: string;
   /** Where the host shows this surface. Pop moves it to the other place. */
   shown: 'pane' | 'window';

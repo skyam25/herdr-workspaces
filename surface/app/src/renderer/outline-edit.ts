@@ -169,10 +169,14 @@ export function sourceLine(path: string, outline?: string, delivery: Delivery = 
     const then = outline ? ` Claude folds them into ${outline} first.` : '';
     return `From ${path}. Open terminal starts Claude on your changes, and Copy link copies a line to paste into Claude.${then}`;
   }
-  const action = delivery === 'done' ? 'Done' : 'Send';
+  if (delivery === 'done') {
+    return outline
+      ? `From ${path}. Done asks the agent to update ${outline} first.`
+      : `From ${path}. Done sends your edits and comments to the agent shown below.`;
+  }
   return outline
-    ? `From ${path}. ${action} folds your comments into ${outline} first, and Claude proposes a direction there.`
-    : `From ${path}. ${action} sends this back to Claude, with any changes you made.`;
+    ? `From ${path}. Send folds your comments into ${outline} first, and Claude proposes a direction there.`
+    : `From ${path}. Send sends this back to Claude, with any changes you made.`;
 }
 
 /** The direction banner's change lines shown before Show more. */

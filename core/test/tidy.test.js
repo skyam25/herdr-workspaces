@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { sandbox } from './helpers.js';
+import { agentSandbox as sandbox } from './helpers.js';
 
 const HOUR = 3600_000;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -955,7 +955,7 @@ test('unsent drafts live in the workspace and reopening a file keeps them', (t) 
   const file = join(home, 'spec.md');
   writeFileSync(file, '# Spec');
 
-  const first = box.json(['surface', 'open', '--type', 'page', '--file', file, '--terminal', terminal]);
+  const first = box.json(['surface', 'open', '--type', 'page', '--in-pane', '--file', file, '--terminal', terminal]);
   const data = join(box.root, 'workspaces', manifest.id, 'surfaces', first.id);
   writeFileSync(join(data, 'drafts', 'd1.json'), '{}');
 
@@ -975,7 +975,7 @@ test('opening a file already open focuses its pane', (t) => {
   const terminal = manifest.terminals[0].terminal;
   const file = join(home, 'spec.md');
   writeFileSync(file, '# Spec');
-  const first = box.json(['surface', 'open', '--type', 'page', '--file', file, '--terminal', terminal]);
+  const first = box.json(['surface', 'open', '--type', 'page', '--in-pane', '--file', file, '--terminal', terminal]);
   box.clearCalls();
 
   const again = box.json(['surface', 'open', '--type', 'page', '--file', file, '--terminal', terminal]);

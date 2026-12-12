@@ -5,13 +5,16 @@ import { request as httpRequest } from 'node:http';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 
 import { ANSWERS_ROLE, FEEDBACK_ROLE, artifactOfFile, findArtifact, findArtifactWhere, linkFor, moveBundle, moveDir, projectRootFor, readScene, realOf } from '../artifacts.js';
+import { registeredSession } from '../agent-session.js';
 import { HwsError, UsageError } from '../errors.js';
 import {
   act,
   chatPaneOf,
   closePaneThenFocus,
   findTerminal,
+  focusPane,
   focusTerminal,
+  isIdleShell,
   isTerminalAlive,
   killTerminal,
   listLive,
@@ -25,7 +28,7 @@ import { TIDY_ROLE, ensureStandaloneManifest, listManifests, manifestOfSpace, up
 import { HOST_SCRIPT, STANDALONE, SURFACE_CLI, roundTripDir, slug, socketPath, stateRoot, surfaceDataDir, workspaceDir } from '../paths.js';
 import { isForeign, isKept, placeOf, writablePlace } from '../places.js';
 import { recentDays } from '../settings.js';
-import { callingTerminal, requireCallingTerminal, requireFlag, spaceOfTerminal, workspaceByRef } from '../resolve.js';
+import { callingTerminal, locateTerminal, requireCallingTerminal, requireFlag, spaceOfTerminal, workspaceByRef } from '../resolve.js';
 import { hasDraftWork, isWindowOpen } from '../surface-windows.js';
 import { moveToTrash } from '../trash.js';
 import { isOutlinePath } from './outline.js';
@@ -61,27 +64,28 @@ function resolveFile(file) {
 // missing from the listing, so its labels name the chat pane and space to split beside.
 function gluedPlacement(live, terminal) {
   const found = findTerminal(live, terminal);
-  if (found) return { workspace: manifestOfSpace(found.space.id), pane: found.pane, space: found.space.id };
+  if (found) return { workspace: manifestOfSpace(found.space.id), pane: found.pane, space: found.space.id, tab: found.tab.id };
   const labels = terminalInfo(terminal)?.labels ?? {};
   const chatPane = labels['herdr.chat'];
   if (!chatPane) throw new HwsError(`terminal ${terminal} is not in the Herdr window`);
   const space = spaceOfTerminal(terminal, labels);
   if (!space) throw new HwsError(`Herdr cannot place flipped terminal ${terminal} in a space, so pass --beside-pane and --space`);
-  return { workspace: manifestOfSpace(space), pane: chatPane, space };
+  return { workspace: manifestOfSpace(space), pane: chatPane, space, tab: labels['herdr.tab'] || locateTerminal(terminal).tabId };
 }
 
 // The caller names the chat pane and space itself, as a mod that already knows them does.
 function flippedPlacement(terminal, chatPane, space) {
-  if (chatPaneOf(terminal) !== chatPane) {
+  const labels = terminalInfo(terminal)?.labels ?? {};
+  if (labels['herdr.chat'] !== chatPane) {
     throw new HwsError(`terminal ${terminal} is not flipped to chat pane ${chatPane}`);
   }
-  return { workspace: manifestOfSpace(space), pane: chatPane, space };
+  return { workspace: manifestOfSpace(space), pane: chatPane, space, tab: labels['herdr.tab'] || locateTerminal(terminal).tabId };
 }
 
 // A standalone surface opens a tab in the selected space.
 function standalonePlacement() {
-  const space = windowStatus()?.space ?? undefined;
-  return { workspace: space ? manifestOfSpace(space) : null, pane: null, space };
+  const { space, tab, pane } = windowStatus() ?? {};
+  return { workspace: space ? manifestOfSpace(space) : null, space, tab, pane };
 }
 
 function placementFor(live, terminal, flags) {
@@ -90,12 +94,9 @@ function placementFor(live, terminal, flags) {
   return gluedPlacement(live, terminal);
 }
 
-// A board and a note open in a window, and a page opens in a pane.
-function opensInWindow(flags) {
+export function opensInWindow(flags) {
   if (flags.window && flags['in-pane']) throw new UsageError('use --window or --in-pane, not both');
-  if (flags.window) return true;
-  if (flags['in-pane']) return false;
-  return flags.type !== 'page';
+  return !flags['in-pane'];
 }
 
 function assertBesideFlags(flags) {
@@ -107,6 +108,26 @@ function assertBesideFlags(flags) {
 
 const AGENT_NAMES = { 'claude-code': 'Claude Code', codex: 'Codex', pi: 'Pi' };
 
+// A terminal can outlive the process reading it. A shell or an unknown program
+// must never receive a prompt just because the terminal address still exists.
+export function surfaceRecipient(terminal, info = terminalInfo(terminal)) {
+  const fg = info?.foreground;
+  if (!fg || info.state !== 'live' || info.exit_code != null || isIdleShell(info)) return null;
+  if (!Number.isSafeInteger(fg.pid) || fg.pid <= 0) return null;
+  const executable = basename(fg.argv?.[0] || '');
+  const program = [executable, fg.name]
+    .find((name) => ['claude', 'claude-code', 'codex', 'pi'].includes(name));
+  if (!program) return null;
+  const tool = program === 'claude-code' ? 'claude' : program;
+  const session = tool === 'claude' ? registeredSession(terminal)?.id : null;
+  return { tool, pid: fg.pid, ...(session ? { session } : {}) };
+}
+
+function sameRecipient(expected, current) {
+  return Boolean(expected && current && expected.tool === current.tool &&
+    expected.pid === current.pid && expected.session === current.session);
+}
+
 // Two agents in one tab can look alike, so the label ends with the terminal's address.
 function ownerLabel(found, terminal) {
   const tab = /^\d+$/.test(found.tab.name ?? '') ? `tab ${found.tab.name}` : found.tab.name;
@@ -114,12 +135,13 @@ function ownerLabel(found, terminal) {
   return [found.space.name, tab, program, terminal].filter(Boolean).join(' · ');
 }
 
-// A flipped agent is missing from the window listing, so its label names the space and address.
+// A flipped agent may only have a recorded tab and a chat pane.
 export function windowOwnerLabel(live, terminal, placement) {
   const found = findTerminal(live, terminal);
   if (found) return ownerLabel(found, terminal);
-  const space = live.spaces.find((item) => item.id === placement.space);
-  return [space?.name, terminal].filter(Boolean).join(' · ');
+  const space = live.spaces.find((item) => item.id === placement.space || item.tabs?.some((tab) => tab.id === placement.tab));
+  const tab = space?.tabs?.find((item) => item.id === placement.tab);
+  return [space?.name, tab?.name || placement.tab, terminal].filter(Boolean).join(' · ');
 }
 
 function ownerTerminal(flags) {
@@ -338,20 +360,26 @@ function seedBoard(dataDir, source) {
 }
 
 // `prepare` writes into the data folder before the host starts. `hws ask` puts its round there.
-export async function openSurface(flags, { prepare } = {}) {
+export async function openSurface(flags, { prepare, requireAgent = false } = {}) {
   assertBesideFlags(flags);
   const windowed = opensInWindow(flags);
   const terminal = ownerTerminal(flags);
   if (terminal?.includes('/')) throw new HwsError(`surfaces run on this computer, and ${terminal} is on another machine`);
   const source = boardSource(flags);
-  return withNewestNote(await openOn(flags, { windowed, terminal, source, prepare }), source);
+  return withNewestNote(await openOn(flags, { windowed, terminal, source, prepare, requireAgent }), source);
 }
 
-async function openOn(flags, { windowed, terminal, source, prepare }) {
+async function openOn(flags, { windowed, terminal, source, prepare, requireAgent }) {
   const live = requireLive();
 
   // A reopened sketch belongs to the workspace that holds its artifact.
   const placement = placementFor(live, terminal, flags);
+  const recipient = terminal ? surfaceRecipient(terminal) : null;
+  const beside = Boolean(terminal);
+  if (terminal && !recipient) {
+    if (requireAgent) throw new HwsError(`No active agent could be verified in ${terminal}. Start an agent and try again.`);
+    terminal = null;
+  }
   const workspace = source?.manifest ?? placement.workspace ?? ensureStandaloneManifest();
   const file = flags.type === 'questions' ? '' : flags.type === 'board' ? (source?.file ?? '') : resolveFile(flags.file);
   const reopens = source?.artifact?.id;
@@ -362,13 +390,24 @@ async function openOn(flags, { windowed, terminal, source, prepare }) {
 
   // A file's surface shows again where it already is, whatever the flags say.
   const already = workspace.surfaces.find((surface) => surface.id === surfaceId);
-  if (already?.pane && paneIsOpen(live, already.pane)) {
-    act('pane.focus', { pane: already.pane });
-    return { data: { ...already, workspace: workspace.id, focused: true }, text: `showed ${surfaceId}` };
-  }
-  if (already?.host && isWindowOpen(already)) {
-    const raised = await raiseWindow(already);
-    return { data: { ...already, workspace: workspace.id, focused: true, raised }, text: `showed ${surfaceId}` };
+  if ((already?.pane && paneIsOpen(live, already.pane)) || (already?.host && isWindowOpen(already))) {
+    const place = already.pane ? 'pane' : 'window';
+    const name = file ? basename(file) : already.title;
+    if (already.terminal !== terminal || (terminal && !sameRecipient(already.recipient, recipient))) {
+      const destination = !already.terminal ? 'has no agent attached' : already.terminal === terminal
+        ? `belongs to an earlier session in ${terminal}` : `belongs to ${already.terminal}`;
+      const warning = `${name} is already open in a ${place} that ${destination}, so its comments will not arrive here. Close that ${place} and reopen the file to change the recipient.`;
+      return { data: { ...already, workspace: workspace.id, focused: false, warning }, text: warning };
+    }
+    const data = { ...already, workspace: workspace.id, focused: true };
+    if (already.pane) act('pane.focus', { pane: already.pane });
+    else data.raised = await raiseWindow(already);
+    if (already.type !== flags.type) {
+      const current = already.type === 'note' ? 'a note' : 'a review';
+      const wanted = flags.type === 'note' ? 'Note' : 'Review';
+      throw new HwsError(`${name} is open as ${current}. Choose Switch to ${wanted} in that ${place}, or close it and try again.`);
+    }
+    return { data, text: `showed ${surfaceId}` };
   }
 
   const title = surfaceTitle(flags.title ?? source?.title, flags.type === 'board' ? '' : file, flags.type);
@@ -384,11 +423,17 @@ async function openOn(flags, { windowed, terminal, source, prepare }) {
   prepare?.(dataDir);
 
   const owner = windowed ? (terminal ? windowOwnerLabel(live, terminal, placement) : '') : undefined;
+  const origin = {
+    ...(recipient ? { recipient } : {}),
+    ...(placement.space ? { spaceId: placement.space } : {}),
+    ...(placement.tab ? { tabId: placement.tab } : {}),
+    ...(!terminal && placement.tab && placement.pane ? { originPane: placement.pane } : {}),
+  };
   const saved = Boolean(already?.saved);
   const argv = hostArgv({ workspace, id: surfaceId, type: flags.type, title, terminal, file, owner, saved });
 
   // Save outlives a reopening. Expiry does not, because the surface is held again.
-  const fileFields = { ...(file ? { file } : {}), ...(reopens ? { reopens } : {}), ...(saved ? { saved } : {}) };
+  const fileFields = { ...origin, ...(file ? { file } : {}), ...(reopens ? { reopens } : {}), ...(saved ? { saved } : {}) };
 
   if (windowed) {
     const host = runDetached(argv, workspace.folder);
@@ -396,7 +441,7 @@ async function openOn(flags, { windowed, terminal, source, prepare }) {
     return { data: { ...surface, workspace: workspace.id, hostTerminal: host }, text: `opened ${flags.type} ${surfaceId}` };
   }
 
-  const opened = terminal
+  const opened = beside
     ? act('pane.split', { direction: 'right', pane: placement.pane, argv })
     : act('tab.new', { name: title, space: placement.space, folder: workspace.folder, argv });
   const pane = opened.pane ?? findTerminal(listLive() ?? { spaces: [] }, opened.terminal)?.pane ?? null;
@@ -434,6 +479,24 @@ function findSurface(surfaceId) {
     if (surface) return { manifest, surface };
   }
   throw new HwsError(`no surface ${surfaceId}`);
+}
+
+// Markdown notes and reviews share an editor. After a flush, change only how
+// Done files the work. Never replace the draft, host or recipient.
+export function surfaceMode(flags) {
+  const id = requireFlag(flags, 'id');
+  const type = requireFlag(flags, 'to');
+  if (!['note', 'page'].includes(type)) throw new UsageError('--to must be note or page');
+  const { manifest } = findSurface(id);
+  updateManifest(manifest.id, (draft) => {
+    const record = draft.surfaces.find((item) => item.id === id);
+    if (!record || !['note', 'page'].includes(record.type) || !record.file ||
+        isUrl(record.file) || !/\.(md|markdown|mdx)$/i.test(record.file)) {
+      throw new HwsError('Only Markdown files can switch between Note and Review.');
+    }
+    record.type = type;
+  });
+  return { data: { id, type }, text: `Switched to ${type === 'page' ? 'Review' : 'Note'}.` };
 }
 
 export function assertBundle(bundle) {
@@ -575,6 +638,7 @@ export function surfaceList() {
         type: surface.type,
         title: surface.title,
         terminal: surface.terminal,
+        tabId: surface.tabId ?? null,
         workspace: manifest.id,
         open: live(surface.host),
         ...lifeFields(surface),
@@ -629,7 +693,7 @@ function raiseWindow(surface) {
 
 // Starts a window host on the surface's id, data folder, title, file and owner.
 function startWindow(manifest, surface, live) {
-  const owner = surface.terminal ? windowOwnerLabel(live, surface.terminal, {}) : '';
+  const owner = surface.terminal ? windowOwnerLabel(live, surface.terminal, { space: surface.spaceId, tab: surface.tabId }) : '';
   const argv = hostArgv({ workspace: manifest, id: surface.id, type: surface.type, title: surface.title, terminal: surface.terminal, file: surface.file ?? '', owner, saved: surface.saved });
   const host = runDetached(argv, manifest.folder);
   return { host, pid: terminalInfo(host)?.pid ?? null };
@@ -667,13 +731,18 @@ async function awaitHostEnd(terminal) {
 }
 
 // A surface comes back beside its owner, or beside the chat pane of a flipped owner.
-// It opens a tab in the selected space when it has no live owner.
+// Standalone windows may return to the exact pane they came from, without adopting its terminal.
 function popInPlacement(live, surface) {
   if (surface.terminal && isTerminalAlive(surface.terminal)) {
     const pane = findTerminal(live, surface.terminal)?.pane ?? chatPaneOf(surface.terminal);
     if (pane) return { pane };
   }
-  return { pane: null, space: windowStatus()?.space ?? undefined };
+  const space = live.spaces.find((item) => item.id === surface.spaceId);
+  const tab = space?.tabs?.find((item) => item.id === surface.tabId);
+  if (!surface.terminal && surface.originPane && tab?.terminals?.some((item) => item.pane === surface.originPane)) {
+    return { pane: surface.originPane };
+  }
+  return { pane: null, space: space?.id ?? windowStatus()?.space ?? undefined };
 }
 
 async function popOut(manifest, surface, live) {
@@ -695,6 +764,11 @@ async function popIn(manifest, surface, live) {
   const pid = terminalInfo(opened.terminal)?.pid ?? null;
   const { host: _host, ...rest } = surface;
   rewriteSurface(manifest.id, { ...rest, pane, pid });
+  // A split can land in a background tab. Bring the new pane forward even when
+  // another surface window is still open. A focus failure must not undo the move.
+  if (pane) {
+    try { focusPane({ pane }); } catch (error) { logDelivery(surface, error.message); }
+  }
   return { id: surface.id, shown: 'pane', moved: true, pane };
 }
 
@@ -884,15 +958,30 @@ export async function surfaceDone(flags) {
   const link = linkFor(artifact.prompt);
   const { manifest, surface } = found;
 
-  // A pane with no terminal to answer stays open on its work, so its record stays too.
+  // Standalone windows and panes stay open for further edits. Once the host
+  // switches to Copy link, a later edit must never retry a failed delivery.
   const saved = () => {
-    if (!surface.pane) dropSurface(manifest, surface);
+    if (surface.terminal) {
+      updateManifest(manifest.id, (draft) => {
+        const record = draft.surfaces.find((item) => item.id === surface.id);
+        if (record?.terminal === surface.terminal) {
+          record.terminal = null;
+          delete record.recipient;
+        }
+      });
+    }
     return { standalone: true, artifact: artifact.id, link };
   };
   if (!surface.terminal) return { data: saved() };
-  if (!isTerminalAlive(surface.terminal)) {
+  const info = terminalInfo(surface.terminal);
+  if (!info || info.state !== 'live' || info.exit_code != null) {
     logDelivery(surface, `terminal ${surface.terminal} is not live`);
     return { data: saved() };
+  }
+  if (!sameRecipient(surface.recipient, surfaceRecipient(surface.terminal, info))) {
+    const deliveryError = `The original agent in ${surface.terminal} could not be verified. Use Copy link or Open terminal instead.`;
+    logDelivery(surface, deliveryError);
+    return { data: { ...saved(), deliveryError } };
   }
   askForAnotherLook(artifact);
   try {

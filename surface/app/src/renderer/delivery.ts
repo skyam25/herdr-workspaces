@@ -15,6 +15,8 @@ export function pageHint(delivery: Delivery, counted?: string): string {
       ? `${counted} · Open terminal or Copy link hands them to Claude with pictures`
       : 'Open terminal starts Claude on each comment with a picture of its element, and Copy link copies a line to paste into Claude.';
   }
-  const button = delivery === 'done' ? 'Done' : 'Send';
-  return counted ? `${counted} · ⌘↩ sends with pictures` : `${button} hands Claude each comment with a picture of its element.`;
+  if (counted) return `${counted} · ⌘↩ sends with pictures`;
+  return delivery === 'done'
+    ? 'Done sends your comments and pictures to the agent shown below.'
+    : 'Send hands Claude each comment with a picture of its element.';
 }

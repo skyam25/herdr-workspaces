@@ -17,7 +17,7 @@ command -v node >/dev/null 2>&1 || exit 0
 
 input=$(cat)
 shopt -s nocasematch
-document='"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"[^"]*\.(md|markdown|mdx|html|htm|pdf|docx|pptx|xlsx)"'
+document='"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"[^"]*\.(md|markdown|mdx|html|htm|pdf|docx|pptx|xlsx|png|jpg|jpeg|gif|webp|bmp|tif|tiff|heic|svg)"'
 [[ $input =~ $document ]] || exit 0
 
 printf '%s' "$input" | node "${0%/*}/output-touch.mjs" 2>/dev/null

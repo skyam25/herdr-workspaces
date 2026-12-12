@@ -79,6 +79,11 @@ describe('saveControl', () => {
 });
 
 describe('SurfaceBar', () => {
+  it('shows the actual recipient beside Done and hides it on fallback', () => {
+    expect(bar({ terminal: 't107', owner: 'Launch · Claude · t107' })).toContain('→ t107');
+    expect(bar({ terminal: 't107', standalone: true })).not.toContain('→ t107');
+  });
+
   it('puts Save before the mic', () => {
     const html = bar();
     expect(html).toContain('data-testid="surface-save"');

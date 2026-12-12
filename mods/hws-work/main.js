@@ -521,7 +521,7 @@ export default class Work extends View {
           const target = outputTarget(output.ref, folder);
           await copy(target);
           this.outputNote = { text: `Copied ${target}`, isError: false };
-        } else await openOutput(agent, folder, output.ref);
+        } else await openOutput(agent, folder, output.ref, action);
       } catch (e) {
         this.outputNote = { text: message(e), isError: true };
       }

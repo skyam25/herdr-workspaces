@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { sandbox } from './helpers.js';
+import { agentSandbox as sandbox } from './helpers.js';
 
 const HWS = fileURLToPath(new URL('../../bin/hws', import.meta.url));
 const FAKE_CLI = fileURLToPath(new URL('./fakes/fake-agent-brief.cjs', import.meta.url));

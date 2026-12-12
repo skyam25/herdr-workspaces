@@ -248,12 +248,12 @@ export function outputGroups(agents, found) {
   return groups.sort((a, b) => b.newest - a.newest);
 }
 
-export const opensAsPage = (ref) => !hasScheme(ref) && /\.(html?|md)$/i.test(ref);
+export const opensAsPage = (ref) => !hasScheme(ref) && /\.(html?|md|markdown|mdx)$/i.test(ref);
 export const opensAsNote = (ref) => !hasScheme(ref) && /\.(md|markdown)$/i.test(ref);
 
 export const outputTarget = (ref, cwd) => (hasScheme(ref) || ref.startsWith("/") ? ref : `${cleanPath(cwd)}/${ref}`);
 
-// A page opens in a pane beside its agent and a note in its own window, both tied to the agent.
+// New pages and notes open in windows tied to the agent.
 export function surfaceArgs(agent, file, type) {
   const args = ["surface", "open", "--type", type, "--file", file, "--terminal", agent.address];
   return agent.chatPane ? [...args, "--beside-pane", agent.chatPane, "--space", agent.space] : args;

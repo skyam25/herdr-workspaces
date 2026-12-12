@@ -49,7 +49,7 @@ The command palette lists Herdr Workspaces commands in its Workspaces group. `mo
 - The Workspaces section in the sidebar lists workspaces and opens the launcher with its +.
 - Open the launcher to pick a normal terminal, a workspace, a throwaway, or a standalone sketch or note.
 - A surface opens with `hws surface open --type board --title X --terminal "$HC_TERMINAL_ID"`.
-- Done delivers to the terminal that opened the surface and closes the pane. The work stays in `.herdr-workspace/` inside the workspace folder.
+- New surfaces open as windows grouped under Herdr Surfaces. Pop in puts a surface beside its terminal or chat. Done delivers to the original terminal and closes the window or pane. The work stays in `.herdr-workspace/` inside the workspace folder.
 - A standalone surface offers Open terminal and Copy link.
 - An agent shows a page for comments with `hws review FILE`. Done sends the comments back and clears them from the page, and the agent runs the command again after its changes.
 - An agent asks the person a round of questions with `hws ask`. The answers arrive as its next prompt.

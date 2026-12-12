@@ -11,7 +11,7 @@ import { moveToTrash } from '../trash.js';
 import { requireCallingTerminal, requireFlag, resolveWorkspace, spaceOfTerminal, workspaceByRef } from '../resolve.js';
 import { listRetired } from '../retired.js';
 import { SIDE_FILE, scanWorkspace } from '../scan.js';
-import { bundleDir, moveTarget, newId, surfaceOpen } from './surface.js';
+import { bundleDir, moveTarget, newId, openSurface } from './surface.js';
 
 export const ARTIFACT_STATUSES = ['draft', 'current', 'superseded'];
 
@@ -301,11 +301,10 @@ export function trackWritten(manifest, file, { draft = false } = {}) {
 
 function reviewText(file, terminal, surface) {
   const name = basename(file);
+  if (surface.warning) return surface.warning;
   const where = surface.pane ? `beside ${terminal}` : 'in its own window';
   if (!surface.focused) return `Opened ${name} ${where} for review. End the turn now. The person's comments arrive as your next prompt.`;
-  if (surface.terminal === terminal) return `${name} is already open for review. End the turn now. The person's comments arrive as your next prompt.`;
-  const place = surface.pane ? 'pane' : 'window';
-  return `${name} is already open in a ${place} that ${surface.terminal ? `belongs to ${surface.terminal}` : 'has no agent attached'}, so its comments will not arrive here. Ask the person to close that ${place}, then run this again.`;
+  return `${name} is already open for review. End the turn now. The person's comments arrive as your next prompt.`;
 }
 
 // Hands a page to the person for comments, in a pane beside the agent that asks or in its own window.
@@ -318,9 +317,9 @@ export async function review(flags, [target]) {
   const manifest = space ? manifestOfSpace(space) : null;
   const tracked = manifest && artifactOfFile(manifest, file);
   const title = flags.title ?? tracked?.title;
-  const place = flags.window ? { window: true } : { 'in-pane': true };
-  const { data: surface } = await surfaceOpen({ type: 'page', file, terminal, ...place, ...(title ? { title } : {}) });
-  const artifact = tracked || trackReviewed(manifest, file, title);
+  const place = { window: flags.window, 'in-pane': flags['in-pane'] };
+  const { data: surface } = await openSurface({ type: 'page', file, terminal, ...place, ...(title ? { title } : {}) }, { requireAgent: true });
+  const artifact = tracked || (!surface.warning && trackReviewed(manifest, file, title));
   return { data: { ...surface, file, artifact: artifact?.id ?? null }, text: reviewText(file, terminal, surface) };
 }
 

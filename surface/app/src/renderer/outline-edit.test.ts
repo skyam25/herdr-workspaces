@@ -160,7 +160,7 @@ describe('wrapped fields', () => {
 describe('source line', () => {
   it('names the outline when the file has one', () => {
     expect(sourceLine('docs/memo.md')).toBe('From docs/memo.md. Send sends this back to Claude, with any changes you made.');
-    expect(sourceLine('docs/memo.md', undefined, 'done')).toBe('From docs/memo.md. Done sends this back to Claude, with any changes you made.');
+    expect(sourceLine('docs/memo.md', undefined, 'done')).toBe('From docs/memo.md. Done sends your edits and comments to the agent shown below.');
     expect(sourceLine('docs/memo.md', 'docs/memo.outline.md')).toBe(
       'From docs/memo.md. Send folds your comments into docs/memo.outline.md first, and Claude proposes a direction there.',
     );

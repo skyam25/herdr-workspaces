@@ -117,6 +117,7 @@ export function ReviewView(props: {
   /** The review's own page, as pins key it. */
   const home = site ? sitePage(review.path) : review.path;
   const [side, setSide] = useState<'comments' | 'behavior' | 'feedback'>('comments');
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const sideRef = useRef(side);
   sideRef.current = side;
   const feedback = useFeedbackDoc(host, fileSession, review.path);
@@ -206,6 +207,7 @@ export function ReviewView(props: {
   }, []);
   const showFeedback = useCallback(() => {
     pickSide('feedback');
+    setDetailsOpen(true);
     setCommenting(false);
   }, [pickSide, setCommenting]);
   useEffect(() => {
@@ -262,6 +264,7 @@ export function ReviewView(props: {
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
+  const compact = paneWidth > 0 && paneWidth < 700;
   const clampWidth = (w: number) => Math.round(Math.min(Math.max(w, NOTES_MIN), Math.max(NOTES_MIN, paneWidth * NOTES_MAX_SHARE)));
   const half = () => Math.round(paneWidth / 2);
   const wide = paneWidth > 0 && notesWidth >= half() - 4;
@@ -302,6 +305,7 @@ export function ReviewView(props: {
   live.current = { draftId: draft.id, sessionId: draft.sessionId, path: review.path, home, site, editPath, shownPage, commenting, editing, onPage, items, picked, queue };
   /** Shows your comments: the floating panel beside Claude's items, or the Comments tab. */
   const showComments = useCallback(() => {
+    setDetailsOpen(!live.current.queue);
     if (live.current.queue) setCommentsOpen(true);
     else setSide('comments');
   }, []);
@@ -473,12 +477,12 @@ export function ReviewView(props: {
       const picture = room ? await host.capturePanel(cropRect(box, view), elementOf(anchor.selector)).catch(() => undefined) : undefined;
       const comment: ReviewComment = { id: newCommentId(), text: '', anchor: onPage ? anchor : { ...anchor, page: shownPage }, createdAt: Date.now(), ...(picture ? { picture: newPictureId() } : {}), ...(feedback ? { feedback } : {}) };
       book.addComment(current.id, comment, picture);
-      if (live.current.queue) setCommentsOpen(true);
-      else pickSide('comments');
+      showComments();
+      if (!live.current.queue) pickSide('comments');
       // The crop above takes a moment, so the voice moves to the pin from the click.
       select(comment.id, true, clickedAt);
     },
-    [book, host, select, itemsAt, pickSide, elementOf],
+    [book, host, select, itemsAt, pickSide, elementOf, showComments],
   );
 
   /** A marker dragged onto another element: the comment keeps its words and takes the new anchor and picture. */
@@ -516,7 +520,10 @@ export function ReviewView(props: {
       }
       if (m.type === 'scrolled') scroll.current = { x: m.x, y: m.y };
       if (m.type === 'edit') void saveEdit(m.version, m.edit);
-      if (m.type === 'selected') setSelected(m.element);
+      if (m.type === 'selected') {
+        setSelected(m.element);
+        if (live.current.editing) setDetailsOpen(Boolean(m.element));
+      }
       if (m.type === 'reload') reload();
       if (m.type === 'key' && m.key === 'e') setEditing((on) => !on);
       if (m.type === 'key' && (m.key === 'undo' || m.key === 'redo')) void history(m.key);
@@ -524,7 +531,7 @@ export function ReviewView(props: {
       if (m.type === 'move-pin') void movePin(m.id, m.anchor, m.view);
       if (m.type === 'pointed') setPointed(itemsAt(m.matches));
       if (m.type === 'open-pin') {
-        if (live.current.queue) setCommentsOpen(true);
+        showComments();
         select(m.id, true);
       }
       if (m.type === 'behavior-missing') props.onError(sideRef.current === 'feedback' ? 'That element is not on the page now. Ask Claude to update the item\'s Where line.' : 'That element is not visible. Open the indicated prototype state, or ask the agent to update its target.');
@@ -536,13 +543,14 @@ export function ReviewView(props: {
       if (m.type === 'key' && (m.key === 'find-next' || m.key === 'find-prev') && findOpen.current) post({ type: 'find-step', dir: m.key === 'find-next' ? 1 : -1 });
       if (m.type === 'key' && m.key === 'Escape' && findOpen.current) closeFind();
       else if (m.type === 'key' && m.key === 'Escape') {
+        setDetailsOpen(false);
         setCommenting(false);
         setEditing(false);
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [addPin, movePin, select, host, props.onError, saveEdit, reload, history, setCommenting, setEditing, itemsAt, post, openFind, closeFind]);
+  }, [addPin, movePin, select, host, props.onError, saveEdit, reload, history, setCommenting, setEditing, itemsAt, post, openFind, closeFind, showComments]);
 
   // The page reports clicks on elements that feedback items name.
   const wheres = JSON.stringify([...new Set(items.flatMap((i) => (i.where ? [i.where] : [])))]);
@@ -566,6 +574,11 @@ export function ReviewView(props: {
       if (e.metaKey && !e.ctrlKey && !e.altKey && key === 'g' && findOpen.current) {
         e.preventDefault();
         post({ type: 'find-step', dir: e.shiftKey ? -1 : 1 });
+        return;
+      }
+      if (e.key === 'Escape' && compact && detailsOpen && !findOpen.current) {
+        e.preventDefault();
+        setDetailsOpen(false);
         return;
       }
       if (editable(e.target)) return;
@@ -592,7 +605,7 @@ export function ReviewView(props: {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [history, setCommenting, setEditing, openFind, closeFind, post]);
+  }, [history, setCommenting, setEditing, openFind, closeFind, post, compact, detailsOpen]);
 
   const pins: PagePin[] = review.comments.flatMap((c, i) =>
     (c.anchor.page ?? home) === shownPage ? [pagePin(c.id, i + 1, c.anchor, c.id === activeId)] : [],
@@ -682,6 +695,7 @@ export function ReviewView(props: {
               missing={missing.includes(c.id)}
               voice={voice}
               onSelect={() => showComment(c)}
+              onReveal={() => { setDetailsOpen(false); showComment(c); }}
               onEdit={(text) => book.editComment(draft.id, c.id, text)}
               onRemove={() => remove(c.id)}
               onKeyDown={sendKeys}
@@ -696,7 +710,7 @@ export function ReviewView(props: {
   );
 
   return (
-    <div ref={root} className="review" style={{ gridTemplateColumns: `minmax(0, 1fr) min(${notesWidth}px, ${NOTES_MAX_SHARE * 100}%)` }} data-testid="review" data-escape-owner={commenting || isEditing ? '' : undefined}>
+    <div ref={root} className="review" data-compact={compact || undefined} data-details={detailsOpen || undefined} style={{ gridTemplateColumns: compact ? 'minmax(0, 1fr)' : `minmax(0, 1fr) min(${notesWidth}px, ${NOTES_MAX_SHARE * 100}%)` }} data-testid="review" data-escape-owner={commenting || isEditing || (compact && detailsOpen) ? '' : undefined}>
       <header className="review-bar">
         {props.onToggleList && <button
           className="ghost icon-button"
@@ -718,16 +732,17 @@ export function ReviewView(props: {
           disabled={silent}
           title={commenting ? 'Stop commenting (Esc)' : 'Click or select on the page to pin a comment (C)'}
           onClick={() => setCommenting((on) => !on)}
+          aria-label="Comment"
           data-testid="review-comment"
         >
-          <CommentIcon /> Comment <kbd>C</kbd>
+          <CommentIcon /> <span>Comment</span> <kbd>C</kbd>
         </button>
         {queue && (
           <button
             className={commentsOpen ? 'chip on' : 'chip'}
             aria-pressed={commentsOpen}
             title={commentsOpen ? 'Hide your comments' : 'Show your comments over the page'}
-            onClick={() => setCommentsOpen((o) => !o)}
+            onClick={() => { setDetailsOpen(false); setCommentsOpen((o) => !o); }}
             data-testid="review-comments-toggle"
           >
             Comments{count > 0 ? ` · ${count}` : ''}
@@ -739,10 +754,21 @@ export function ReviewView(props: {
           disabled={silent || !pageEditable}
           title={!pageEditable && loaded ? 'This page has no markup edit mode can change' : isEditing ? 'Stop editing (Esc)' : 'Select, move, resize and retype elements; each change saves to the file (E)'}
           onClick={() => setEditing((on) => !on)}
+          aria-label="Edit"
           data-testid="review-edit"
         >
-          <PencilIcon /> Edit <kbd>E</kbd>
+          <PencilIcon /> <span>Edit</span> <kbd>E</kbd>
         </button>}
+        {compact && (
+          <button
+            className={detailsOpen ? 'chip on' : 'chip'}
+            aria-expanded={detailsOpen}
+            onClick={() => { setCommentsOpen(false); setDetailsOpen((open) => !open); }}
+            data-testid="review-details-toggle"
+          >
+            <SidebarIcon /> {isEditing ? 'Inspector' : queue ? 'Details' : `Comments${count ? ' · ' + count : ''}`}
+          </button>
+        )}
         <button className="ghost icon-button" title="Reload the page" aria-label="Reload the page" onClick={reload} data-testid="review-reload">
           <ReloadIcon />
         </button>
@@ -819,6 +845,7 @@ export function ReviewView(props: {
           onError={props.onError}
         />
       )}
+      {compact && detailsOpen && <button className="review-scrim" aria-label="Close review details" onClick={() => setDetailsOpen(false)} />}
       <div className="review-notes-edge" role="separator" aria-orientation="vertical" aria-label="Resize the side column" onPointerDown={startResize} onDoubleClick={toggleWide} data-testid="review-notes-edge" />
       {isEditing ? (
         <Inspector
@@ -855,6 +882,7 @@ function CommentCard(props: {
   missing: boolean;
   voice: ReviewVoice;
   onSelect: () => void;
+  onReveal: () => void;
   onEdit: (text: string) => void;
   onRemove: () => void;
   onKeyDown: (e: KeyboardEvent) => void;
@@ -867,11 +895,11 @@ function CommentCard(props: {
       data-comment={c.id}
       data-testid="review-card"
       onClick={(e) => {
-        if (!(e.target as HTMLElement).closest('button, textarea')) props.onSelect();
+        if (!(e.target as HTMLElement).closest('button, textarea')) props.onReveal();
       }}
     >
       <div className="review-card-head">
-        <button className="ghost pin-badge" title="Show it on the page" onClick={props.onSelect} data-testid="review-pin">
+        <button className="ghost pin-badge" title="Show it on the page" onClick={props.onReveal} data-testid="review-pin">
           {props.n}
         </button>
         <span className="review-anchor" title={c.anchor.selector}>

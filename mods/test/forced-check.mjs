@@ -243,6 +243,11 @@ const VARIANTS = [
   { mod: "hws-agents", name: "agents-rail", props: {}, header: FLIP_HEADER, patch: (s) => flipWorld(s).replace("const narrow = () =>", "const narrow = () => true || ") },
   { mod: "hws-spaces", name: "spaces-hidden", props: {}, header: FLIP_HEADER, patch: (s) => s.replaceAll("spaces()", '[...__spaces(), { id: "spc2", name: "hidden", active: false, machine: null, tabs: [] }, { id: "spc3", name: "other", active: false, machine: null, tabs: [] }]').replace("shared(WORKSPACE_SPACES)", '["spc2"]') },
   { mod: "hws-spaces", name: "spaces-all-hidden-rail", props: {}, header: FLIP_HEADER, patch: (s) => s.replaceAll("spaces()", "__spaces()").replace("shared(WORKSPACE_SPACES)", '["spc1"]').replace("const narrow = () =>", "const narrow = () => true || ") },
+  { mod: "hws-view", name: "view-empty", props: { tab: "tb1" } },
+  { mod: "hws-view", name: "view-image", props: { tab: "tb1", files: ["/w/korean-white-camera.jpg", "/w/second.png"], active: "/w/korean-white-camera.jpg" }, patch: (s) => s.replace("if (checking()) return;", 'this.content.set("/w/korean-white-camera.jpg", { kind: "image", rel: "mods/hws-view/copy.svg", w: 1892, h: 1182, bytes: 420000 }); this.showPath = true; if (checking()) return;') },
+  { mod: "hws-view", name: "view-code", props: { tab: "tb1", files: ["/a/demo.js", "/b/demo.js"], line: 2 }, patch: (s) => s.replace("if (checking()) return;", 'this.content.set("/b/demo.js", { kind: "text", text: "let a = 1;\\nlet b = 2;", lines: 2 }); this.syncEditor(); if (checking()) return;') },
+  { mod: "hws-view", name: "view-markdown", props: { tab: "tb1", files: ["/w/notes.md"] }, patch: (s) => s.replace("if (checking()) return;", 'this.content.set("/w/notes.md", { kind: "text", text: "# Notes\\n\\nHello", lines: 3, bytes: 15 }); if (checking()) return;') },
+  { mod: "hws-view", name: "view-fallback", props: { tab: "tb1", files: ["/w/deck.pdf"] }, patch: (s) => s.replace("if (checking()) return;", 'this.content.set("/w/deck.pdf", { kind: "fallback", bytes: 204800, note: "Press o to open" }); if (checking()) return;') },
   { mod: "hws-work", name: "CONTROL-board-typo", props: { view: "tasks" }, expectFailure: true, patch: (s) => boardState("")(s).replace("rowAction(t, id, text, action, primary = false) {\n    return buttonLook(div()", "rowAction(t, id, text, action, primary = false) {\n    return buttonLook(div().no_such_builder()") },
   { mod: "hws-new", name: "CONTROL-typo", props: { step: "workspace" }, expectFailure: true, patch: (s) => s.replace('dialogRoot(t, "hws-new-form")', 'dialogRoot(t, "hws-new-form").no_such_builder()') },
 ];
@@ -253,7 +258,7 @@ for (const v of VARIANTS) {
   const dir = `${forced}/${v.name}`;
   mkdirSync(dir, { recursive: true });
   cpSync(`${root}${v.mod}/mod.json`, `${dir}/mod.json`);
-  for (const file of ["hws.js", "clipboard.js", "sidebar.js", "rowmenu.js", "spacemenu.js", "unread.js", "unfiled.js", "artifactmenu.js", "context.js", "sections.js", "cites.js", "flipped.js", "tabtitle.js", "board.js", "data.js", "open.js", "todo.js", "visible.js"]) {
+  for (const file of ["hws.js", "clipboard.js", "sidebar.js", "rowmenu.js", "spacemenu.js", "unread.js", "unfiled.js", "artifactmenu.js", "context.js", "sections.js", "cites.js", "flipped.js", "tabtitle.js", "board.js", "data.js", "open.js", "todo.js", "visible.js", "files.js", "link.js"]) {
     if (existsSync(`${root}${v.mod}/${file}`)) cpSync(`${root}${v.mod}/${file}`, `${dir}/${file}`);
   }
   let source = readFileSync(`${root}${v.mod}/main.js`, "utf8").replaceAll("props()", "__props()");

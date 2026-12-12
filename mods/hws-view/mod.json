@@ -1,0 +1,19 @@
+{
+  "place": "none",
+  "title": "Viewer",
+  "focusable": true,
+  "link_handlers": [
+    {
+      "kind": "file",
+      "pattern": "(?i)\\.(png|jpe?g|gif|webp|bmp|tiff?|heic|svg|html?|md|markdown|mdx|pdf|docx?|pptx?|xlsx?|rtf|txt|csv|tsv|json|jsonc|ya?ml|toml|xml|log|sql|ini|conf|env|py|js|mjs|cjs|ts|tsx|jsx|rs|go|rb|java|c|cc|cpp|h|hpp|css|scss|sh|bash|zsh)$"
+    }
+  ],
+  "palette": [
+    {
+      "title": "Open file in Viewer",
+      "command": "tab.new",
+      "args": { "mod": "hws-view", "props": { "pick": true } },
+      "words": "view image photo html markdown pdf document preview open"
+    }
+  ]
+}

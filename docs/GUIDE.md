@@ -5,7 +5,7 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 ## What it is
 
 - Typed workspaces for the Herdr desktop app. A workspace groups one or more Herdr spaces, a folder, a task list and the work that comes out of it.
-- Surfaces glued to the terminal that opened them. A sketch, note, review page or round of questions opens beside an agent, and Done hands the result back to that agent as its next prompt.
+- Surfaces glued to the terminal that opened them. Sketches, notes, review pages and questions open in separate windows grouped under one Herdr Surfaces icon. Pop in returns a surface to its agent’s tab beside the terminal or chat. Done sends the result to that agent.
 - One place for an agent's output. Notes, sketches, reviews and registered files land in named places and show in the Workspace panel.
 - A current note per workspace, kept fresh by a tidy pass the person starts.
 
@@ -44,9 +44,18 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 
 ### Commands agents use
 
+Sketches, notes, reviews and questions open in their own windows by default. Use `--in-pane` with `hws surface open`, `hws review`, `hws ask` or HTML via `hws view` to start beside the terminal. Opening the same file for the same agent brings its existing surface forward. A different agent gets a warning and the original recipient keeps the review.
+
+Markdown opens in Viewer from both Outputs and terminal links. Choose **Review** for feedback or **Open as note** from the Outputs menu for editing. **Switch to Review** and **Switch to Note** save pending edits and keep the same draft. In a narrow review, use **Comments** to open the side panel. Pinning a comment opens it automatically.
+
+Viewer remembers zoom, pan and Markdown mode for each tab. Use the arrow keys to switch, X to close a tab and Escape to close Viewer. A code link with a line number selects the line.
+
+Done shows the receiving terminal. If the original agent has exited or changed sessions, the work stays available through **Copy link** and **Open terminal**. If that terminal has left the tab or you selected the file with the picker, a new review opens standalone. You can keep editing after copying a link and copy a new link for the updated work.
+
 | Need | Command |
 |---|---|
 | Show a page or document for comments | `hws review FILE` |
+| Show images, HTML, Markdown, PDFs or docs inside Herdr | `hws view FILE...` (or Cmd-click any file path in a terminal) |
 | Let the person read or edit Markdown | `hws surface open --type note --file F --terminal $HC_TERMINAL_ID`. The file must exist |
 | Paste-ready text, such as a message or email | Write a Markdown file, then open it as a note |
 | Ask a round of questions | `hws ask --file Q.json` |

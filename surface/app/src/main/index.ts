@@ -13,6 +13,7 @@ import {
   app,
   autoUpdater as squirrel,
   BrowserWindow,
+  type BrowserWindowConstructorOptions,
   clipboard,
   ClipboardItem,
   dialog,
@@ -91,17 +92,17 @@ import { Dictator, type Dictation } from '../voice/dictate';
 import { isWorkspaceNotes } from '../shared/feedback-workspace';
 
 const testMode = process.env.COMPANION_TEST === '1';
-const surfaceConfig = surfaceFromEnv(process.env);
+const isSurface = Boolean(process.env.HWS_SURFACE_ID);
 
 // The review pane loads project HTML over its own scheme, so it needs standard URL rules and fetch.
 protocol.registerSchemesAsPrivileged([{ scheme: REVIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
 /** Test runs stay off screen, out of the Dock and away from focus, unless COMPANION_TEST_VISIBLE=1. */
-const offscreen = !!surfaceConfig || (testMode && process.env.COMPANION_TEST_VISIBLE !== '1');
+const offscreen = isSurface || (testMode && process.env.COMPANION_TEST_VISIBLE !== '1');
 if (offscreen && process.platform === 'darwin') app.setActivationPolicy('accessory');
 
 // Each test gets a fresh profile, so a GPU shader cache only costs disk.
-if (testMode || surfaceConfig) app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
+if (testMode || isSurface) app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
 
 // Tests feed a WAV file to Chromium as the microphone, with no permission prompt.
 if (testMode && process.env.COMPANION_TEST_AUDIO) {
@@ -115,28 +116,6 @@ if (testMode && process.env.COMPANION_TEST_AUDIO) {
 if (process.env.COMPANION_DATA_DIR) app.setPath('userData', process.env.COMPANION_DATA_DIR);
 // Boards and settings from before the app was renamed Agent Brief.
 else migrateData(join(app.getPath('appData'), 'Web Agent Companion'), app.getPath('userData'));
-const dataDir = app.getPath('userData');
-const socketPath = process.env[SOCKET_ENV] ?? defaultSocketPath(homedir());
-
-const store = new BoardStore(dataDir);
-
-// A reopened sketch starts from the drawing hws left in its data folder.
-if (surfaceConfig) {
-  try {
-    importSeed(surfaceConfig, store);
-  } catch (err) {
-    console.error(`[companion] could not load the seeded drawing: ${(err as Error).message}`);
-  }
-}
-const seedWatch = surfaceConfig && new SeedWatch(surfaceConfig.dataDir);
-const state = new StateFile(dataDir);
-const history = new SendHistory(dataDir);
-const drafts = new DraftStore(dataDir);
-const templates = new TemplateStore(dataDir);
-const initiatives = new InitiativeStore(dataDir, { liveSessions: () => sessions.sessions.map((s) => s.sessionId) });
-let prompt: string | undefined;
-let sessions: SessionsResponse = { sessions: [] };
-
 const BACKGROUND: Record<Theme, string> = { light: '#ffffff', dark: '#121212' };
 const theme = (): Theme => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
 
@@ -152,16 +131,44 @@ async function microphoneAccess(): Promise<MicrophoneAccess> {
   return { granted, status: granted ? 'granted' : 'denied' };
 }
 
-async function start(): Promise<void> {
+interface WindowHost {
+  createWindow(options: BrowserWindowConstructorOptions, done: () => void): BrowserWindow;
+  close(): void;
+}
+
+// Each call owns exactly one surface. Only the ordinary app and Pixel panes own the process.
+export async function start(env: NodeJS.ProcessEnv, host?: WindowHost) {
+  const surfaceConfig = surfaceFromEnv(env);
+  const dataDir = env.COMPANION_DATA_DIR || app.getPath('userData');
+  const socketPath = env[SOCKET_ENV] ?? defaultSocketPath(homedir());
+
+  const store = new BoardStore(dataDir);
+
+  // A reopened sketch starts from the drawing hws left in its data folder.
+  if (surfaceConfig) {
+    try {
+      importSeed(surfaceConfig, store);
+    } catch (err) {
+      console.error(`[companion] could not load the seeded drawing: ${(err as Error).message}`);
+    }
+  }
+  const seedWatch = surfaceConfig && new SeedWatch(surfaceConfig.dataDir);
+  const state = new StateFile(dataDir);
+  const history = new SendHistory(dataDir);
+  const drafts = new DraftStore(dataDir);
+  const templates = new TemplateStore(dataDir);
+  const initiatives = new InitiativeStore(dataDir, { liveSessions: () => sessions.sessions.map((s) => s.sessionId) });
+  let prompt: string | undefined;
+  let sessions: SessionsResponse = { sessions: [] };
+
   await app.whenReady();
-  const transport = teeTransport(ipcMain);
-  const ipc = mainIpc(transport);
   if (offscreen) app.dock?.hide();
-  app.setAboutPanelOptions({ applicationName: 'Agent Brief', applicationVersion: app.getVersion() });
+  app.setAboutPanelOptions({ applicationName: host ? 'Herdr Surfaces' : 'Agent Brief', applicationVersion: app.getVersion() });
   store.create(state.state.currentBoard);
   nativeTheme.themeSource = state.state.appearance;
 
-  const panel = new Panel({
+  const panel: Panel = new Panel({
+    createWindow: host && ((options) => host.createWindow(options, () => send(CH.surfaceDoneKey))),
     preload: join(__dirname, '../preload/index.cjs'),
     url: process.env.COMPANION_DEV_URL,
     file: join(__dirname, '../renderer/index.html'),
@@ -173,34 +180,40 @@ async function start(): Promise<void> {
     // The page stays "visible" to itself because background throttling is off, so main says when it shows.
     onVisibility: (visible) => panel.win.webContents.send(CH.visibility, visible),
   });
-  const webHost = surfaceConfig && process.env.HWS_SURFACE_WEB === '1'
+  const contents = panel.win.webContents;
+  const transport = teeTransport(host ? contents.ipc : ipcMain);
+  const ipc = mainIpc(transport);
+  const webHost = surfaceConfig && env.HWS_SURFACE_WEB === '1'
     ? new WebHost({ root: join(__dirname, '../renderer'), token: randomBytes(32).toString('hex'), ...transport })
     : undefined;
 
   // Everything main tells the renderer also goes to a web view.
   if (webHost) {
-    const contents = panel.win.webContents;
     const deliver = contents.send.bind(contents);
     contents.send = (channel: string, ...args: unknown[]) => {
       deliver(channel, ...args);
       webHost.emit(channel, args);
     };
   }
-  const send = (channel: string, ...args: unknown[]) => panel.win.webContents.send(channel, ...args);
+  const send = (channel: string, ...args: unknown[]) => {
+    if (!contents.isDestroyed()) contents.send(channel, ...args);
+  };
   const bridge = new RendererBridge(() => panel.win.webContents);
   // Only the panel's own page load resets the bridge. A review's page loads in a frame, and the panel stays ready.
   panel.win.webContents.on('did-start-navigation', (details) => {
     if (details.isMainFrame && !details.isSameDocument) bridge.reset();
   });
 
-  nativeTheme.on('updated', () => {
+  const themeChanged = () => {
     panel.win.setBackgroundColor(BACKGROUND[theme()]);
     send(CH.theme, theme());
-  });
+  };
+  nativeTheme.on('updated', themeChanged);
 
   // The renderer may use the microphone, and nothing else that asks.
   // Pages in the review pane get nothing.
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
+  const browserSession = host ? contents.session : session.defaultSession;
+  browserSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
     const media = details as { mediaTypes?: string[] };
     if (details.requestingUrl?.startsWith(`${REVIEW_SCHEME}:`) || !details.isMainFrame) return callback(false);
     callback(permission === 'media' && (media.mediaTypes ?? []).every((t) => t === 'audio'));
@@ -208,7 +221,7 @@ async function start(): Promise<void> {
 
   // The review pane: project files over their own scheme, or a dev server on this Mac, and a frame that stays on them.
   const reviewRoots = new ReviewRoots();
-  protocol.handle(REVIEW_SCHEME, (request) => serveReview(reviewRoots, overlayFileFrom(__dirname), request));
+  browserSession.protocol.handle(REVIEW_SCHEME, (request) => serveReview(reviewRoots, overlayFileFrom(__dirname), request));
 
   // A web view cannot load the review scheme, so its review pages come over loopback.
   const reviewWeb = webHost && new ReviewWebServer({ overlayFile: overlayFileFrom(__dirname), frameAncestor: () => new URL(webHost.url()).origin });
@@ -330,7 +343,7 @@ async function start(): Promise<void> {
     outputWatch.settle();
     projectChanged(CH.outlineChanged, root, path);
   }, undefined, join(dataDir, 'outline-changes'));
-  const captures = captureSession(session.fromPartition('feedback-capture'), (request) => serveReview(reviewRoots, overlayFileFrom(__dirname), request));
+  const captures = captureSession(session.fromPartition(host ? `feedback-capture-${randomUUID()}` : 'feedback-capture'), (request) => serveReview(reviewRoots, overlayFileFrom(__dirname), request));
   const capturePage = offscreenCapture(BrowserWindow, captures);
   const feedbackSnaps = new FeedbackSnaps({ store: feedback, urlFor: (cwd, path) => reviewRoots.urlFor(cwd, path), capture: capturePage });
 
@@ -568,16 +581,17 @@ async function start(): Promise<void> {
   const sender = new Sender({ state, history, drafts, server, briefs, terminals, voiceDir, keepsDrafts: !!surfaceConfig });
   const surfaceHost = surfaceConfig && new SurfaceHost(surfaceConfig, {
     socket: socketPath,
+    env,
     push: (s) => send(CH.surface, s),
-    ...(process.env.HWS_SURFACE_WINDOW === '1' ? { close: () => app.quit() } : {}),
+    close: host?.close ?? (env.HWS_SURFACE_WINDOW === '1' ? () => app.quit() : undefined),
     handedOff: (deliveryId) => sender.handedOff(deliveryId),
     settle: (handed) => sender.settle(handed),
     flush: () => bridge.request('flush', {}, 2000),
     // Verification reads the link from a file, so it never touches the real clipboard.
-    copy: (text) => (process.env.HWS_CLIPBOARD_FILE ? writeFileSync(process.env.HWS_CLIPBOARD_FILE, text) : clipboard.writeText(text)),
+    copy: (text) => (env.HWS_CLIPBOARD_FILE ? writeFileSync(env.HWS_CLIPBOARD_FILE, text) : clipboard.writeText(text)),
   });
   surfaceHost?.start();
-  Object.assign(globalThis, { __surfaceDone: () => send(CH.surfaceDoneKey) });
+  if (!host) Object.assign(globalThis, { __surfaceDone: () => send(CH.surfaceDoneKey) });
   /** Shows the panel and returns it, so a dialog opens as its sheet in front of other apps. */
   const dialogParent = (): BrowserWindow => {
     panel.show();
@@ -618,9 +632,9 @@ async function start(): Promise<void> {
   });
 
   // A surface takes no tray, global hotkey or Dock icon, because several run at once.
-  const controls = createControls({ testMode: testMode || !!surfaceConfig, state, panel, server, installs, updater, send, setPrompt });
+  const controls = createControls({ ownsMenu: !host, testMode: testMode || !!surfaceConfig, state, panel, server, installs, updater, send, setPrompt });
   updater.schedule();
-  powerMonitor.on('resume', () => updater.resumed());
+  if (!host) powerMonitor.on('resume', () => updater.resumed());
   if (app.isPackaged && !testMode && !isTranslocated(process.resourcesPath)) {
     setTimeout(() => void installs.repair(), 15_000).unref();
   }
@@ -951,20 +965,24 @@ async function start(): Promise<void> {
     return picked.canceled ? undefined : picked.filePaths[0];
   });
 
-  app.on('before-quit', (e) => quitter.beforeQuit(e));
-  app.on('will-quit', () => {
+  const dispose = () => {
+    nativeTheme.off('updated', themeChanged);
+    outputWatch.clear();
     surfaceHost?.stop();
     void reviewWeb?.close();
     endDictations();
     dictator.dispose();
-    globalShortcut.unregisterAll();
+    if (!host) globalShortcut.unregisterAll();
     files.close();
     briefWatch.close();
     initiativeOutputs.close();
-  });
-  app.on('activate', controls.openStandalone);
-  app.on('second-instance', controls.openStandalone);
-
+  };
+  if (!host) {
+    app.on('before-quit', (e) => quitter.beforeQuit(e));
+    app.on('will-quit', dispose);
+    app.on('activate', controls.openStandalone);
+    app.on('second-instance', controls.openStandalone);
+  }
 
   if (webHost && surfaceConfig) {
     await webHost.listen();
@@ -997,15 +1015,22 @@ async function start(): Promise<void> {
       },
     });
   }
+
+  return async () => {
+    await quitter.prepare();
+    dispose();
+    browserSession.protocol.unhandle(REVIEW_SCHEME);
+    captures.protocol.unhandle(REVIEW_SCHEME);
+    panel.win.destroy();
+  };
 }
 
 app.on('window-all-closed', () => {
   // The panel hides instead of closing, so this only runs on quit.
 });
 
-// Each surface has its own data folder, and several run at once.
-if (surfaceConfig || app.requestSingleInstanceLock()) {
-  void start();
-} else {
-  app.exit(0);
+// The shared window host calls start for each client after acquiring its own lock.
+if (!process.env.HWS_WINDOW_SOCKET) {
+  if (isSurface || app.requestSingleInstanceLock()) void start(process.env);
+  else app.exit(0);
 }

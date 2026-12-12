@@ -32,8 +32,28 @@ export function outputs(flags) {
 
 // The writer follows mod/agent-brief/hooks/outputs.ts in the agent-brief repo.
 
-// The keys are DOCUMENT_EXTENSIONS in surface/app/src/protocol.ts, and SKIP_DIRS is its OUTPUT_SKIP_DIRS.
-const KIND_BY_EXTENSION = { md: 'markdown', markdown: 'markdown', mdx: 'markdown', html: 'html', htm: 'html', pdf: 'pdf', docx: 'docx', pptx: 'pptx', xlsx: 'xlsx' };
+// Document and image extensions recorded by Outputs and the write hook.
+const KIND_BY_EXTENSION = {
+  md: 'markdown',
+  markdown: 'markdown',
+  mdx: 'markdown',
+  html: 'html',
+  htm: 'html',
+  pdf: 'pdf',
+  docx: 'docx',
+  pptx: 'pptx',
+  xlsx: 'xlsx',
+  png: 'image',
+  jpg: 'image',
+  jpeg: 'image',
+  gif: 'image',
+  webp: 'image',
+  bmp: 'image',
+  tif: 'image',
+  tiff: 'image',
+  heic: 'image',
+  svg: 'image',
+};
 const SKIP_DIRS = new Set(['.feedback', '.claude', 'node_modules']);
 
 function extensionOf(ref) {

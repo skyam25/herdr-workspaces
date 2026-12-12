@@ -1,6 +1,6 @@
 ---
 name: wireframe
-description: "This skill should be used when the user wants a UI wireframe, mockup, or schematic of a screen, page, modal, or flow — \"wireframe this\", \"sketch the UI\", \"mock up a screen\", \"show me a layout for…\", \"draw a before/after of this interaction\", or when proposing a UI change that's easier to see than to describe. Authors a compact `wireframe` DSL block and renders it to a standalone SVG with the bundled offline helper, then shows it beside the terminal with `hws review` when the user asks to see it. Works in any repo or doc, with or without a Herdr workspace."
+description: "This skill should be used when the user wants a UI wireframe, mockup, or schematic of a screen, page, modal, or flow — \"wireframe this\", \"sketch the UI\", \"mock up a screen\", \"show me a layout for…\", \"draw a before/after of this interaction\", or when proposing a UI change that's easier to see than to describe. Authors a compact `wireframe` DSL block and renders it to a standalone SVG with the bundled offline helper, then shows it in a review window with `hws review` when the user asks to see it. Works in any repo or doc, with or without a Herdr workspace."
 ---
 
 # Wireframe
@@ -55,7 +55,7 @@ When the user asks to see the mockup, write a small Markdown page beside the SVG
 hws review wireframes/notification-settings/notification-settings.view.md
 ```
 
-The page opens beside this terminal. End the turn after `hws review`, because the user's comments arrive as your next prompt. Change the source, render again, and run `hws review` on the same page for the next round.
+The page opens in a window tied to this terminal. End the turn after `hws review`, because the user's comments arrive as your next prompt. Change the source, render again, and run `hws review` on the same page for the next round.
 
 ## Present options
 

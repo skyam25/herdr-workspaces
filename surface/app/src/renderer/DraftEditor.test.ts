@@ -49,7 +49,7 @@ describe('draft editor footer', () => {
   });
 
   it('words the source line for the buttons a surface shows', () => {
-    expect(render(true, 'done')).toContain('Done sends this back to Claude');
+    expect(render(true, 'done')).toContain('Done sends your edits and comments');
     const standalone = render(true, 'standalone');
     expect(standalone).toContain('Open terminal starts Claude on your changes');
     expect(standalone).not.toContain('Done sends');

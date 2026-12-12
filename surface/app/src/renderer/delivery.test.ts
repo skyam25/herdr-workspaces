@@ -13,7 +13,7 @@ describe('delivery', () => {
 
   it('names the button the footer shows under a page', () => {
     expect(pageHint('send')).toBe('Send hands Claude each comment with a picture of its element.');
-    expect(pageHint('done')).toBe('Done hands Claude each comment with a picture of its element.');
+    expect(pageHint('done')).toBe('Done sends your comments and pictures to the agent shown below.');
     expect(pageHint('send', '2 comments')).toBe('2 comments · ⌘↩ sends with pictures');
   });
 

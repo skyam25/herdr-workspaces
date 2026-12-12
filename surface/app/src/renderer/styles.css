@@ -593,7 +593,8 @@ button.stop-talk:hover {
   margin-right: auto;
 }
 
-.surface-place .surface-owner {
+.surface-place button.surface-owner {
+  display: block;
   min-width: 0;
   max-width: 360px;
   overflow: hidden;
@@ -718,13 +719,35 @@ button.stop-talk:hover {
   justify-content: center;
 }
 
-/* A narrow pane keeps the mic's icon, so the buttons after it stay on screen. */
-@media (max-width: 460px) {
+/* Keep the handoff visible even when the workspace and owner both have long names. */
+.composer:has(.surface-place) { flex-wrap: wrap; }
+.composer > .surface-place { flex: 1 1 340px; }
+.surface-place > .anchor, .surface-place .surface-mode { flex: none; }
+.surface-place:has(.surface-mode) { flex-wrap: wrap; }
+.surface-place .surface-mode { color: var(--accent); font-weight: 500; }
+.surface-place .surface-workspace { max-width: min(240px, 100%); }
+[data-testid="surface-bar"] { flex: none; margin-left: auto; }
+.surface-recipient { font-size: 12px; font-weight: 500; }
+@media (max-width: 780px) {
+  .surface-place button.surface-owner { display: none; }
+  .surface-place .surface-workspace { max-width: 130px; }
+  .composer > .surface-place { flex-basis: 170px; }
+  .composer:has(.surface-place) { padding-inline: 6px; gap: 4px; }
+  .surface-place, [data-testid="surface-bar"] { gap: 3px; }
+  .send-to .divider { margin-inline: 1px; }
   .composer button.talk :is(.talk-label, kbd),
   .editor footer .send-to button.talk :is(.talk-label, kbd),
   .surface-place .surface-pop .label {
     display: none;
   }
+}
+
+@media (max-width: 530px) {
+  .composer > .surface-place { flex-basis: 84px; }
+  .surface-place .surface-workspace { max-width: 76px; padding-inline: 4px; }
+  .surface-place .surface-workspace .label { display: none; }
+  .composer .send-to button { padding-inline: 5px; }
+  [data-testid="surface-bar"] { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
 }
 
 /* The composer sits at the bottom, so its chooser opens upward. */
@@ -3298,6 +3321,37 @@ button.stop-talk:hover {
   gap: 4px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--line);
+}
+
+.review[data-compact] .review-bar { flex-wrap: wrap; }
+.review[data-compact] .review-bar kbd,
+.review[data-compact] .review-notes-edge,
+.review[data-compact] [data-testid="review-notes-wide"],
+.review[data-compact]:not([data-details]) > .review-notes { display: none; }
+.review[data-compact] > .review-notes {
+  grid-area: 2 / 1;
+  justify-self: end;
+  z-index: 7;
+  background: var(--bg);
+  width: min(355px, 90%);
+  box-sizing: border-box;
+  box-shadow: var(--shadow-popover);
+}
+.review > button.review-scrim {
+  height: 100%;
+  width: 100%;
+  grid-area: 2 / 1;
+  z-index: 6;
+  border: 0;
+  border-radius: 0;
+  background: rgb(0 0 0 / 0.12);
+}
+.review[data-compact] .review-title { flex: 1 1 44px; }
+.review[data-compact] .review-hint { white-space: normal; text-align: center; width: max-content; }
+@media (max-width: 550px) {
+  .review-bar :is([data-testid="review-comment"], [data-testid="review-edit"]) span { display: none; }
+  .review[data-compact] .review-bar { gap: 2px; padding-inline: 4px; }
+  .review[data-compact] .review-bar .chip { padding-inline: 6px; }
 }
 
 .review-title {

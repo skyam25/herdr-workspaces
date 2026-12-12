@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { rewritePaths } from '../artifacts.js';
 import { MAX_SEND_BYTES } from '../commands/surface.js';
-import { flipToChat, liveFixtures, sandbox } from './helpers.js';
+import { flipToChat, liveFixtures, agentSandbox as sandbox } from './helpers.js';
 
 const { space, tab, terminal } = liveFixtures;
 const HOST = fileURLToPath(new URL('../../surface/run.sh', import.meta.url));
@@ -57,7 +57,10 @@ test('surface open splits beside the owning terminal with the host environment',
     type: 'board',
     title: 'flow',
     terminal: owner,
+    recipient: { tool: 'claude', pid: 4321 },
     pane: surface.pane,
+    spaceId: manifest.id,
+    tabId,
     socket: `/tmp/hws-${surface.id}.sock`,
     pid: 4242,
   });
@@ -109,7 +112,7 @@ test('surface open keeps a page url intact', (t) => {
   const box = sandbox(t);
   const manifest = box.app();
   box.json(['surface', 'open', '--type', 'page', '--file', 'http://localhost:3000/a', '--terminal', manifest.terminals[0].terminal]);
-  const environment = hostEnvOf(box.actions()[0]);
+  const environment = runEnvOf(box.actions()[0]);
   assert.equal(environment.HWS_SURFACE_FILE, 'http://localhost:3000/a');
   assert.equal(environment.HWS_SESSION_FOLDER, '');
   assert.equal(box.manifest(manifest.id).surfaces[0].sessionFolder, undefined);
@@ -152,7 +155,7 @@ test('every pane gets a one-line title, the given one or else the file name', (t
     const file = join(box.folder(`bundle-${++bundles}`), 'prompt.md');
     writeFileSync(file, 'Apply it.');
     box.clearCalls();
-    const surface = box.json(['surface', 'open', '--type', 'page', '--file', file, ...args]);
+    const surface = box.json(['surface', 'open', '--type', 'page', '--in-pane', '--file', file, ...args]);
     const [call] = box.actions();
     return { surface, call, environment: hostEnvOf(call) };
   };
@@ -399,12 +402,40 @@ test('done on a standalone surface records and prints the link', (t) => {
   assert.deepEqual(box.actions(), []);
 });
 
+test('a standalone review window accepts changed work after the first submission', (t) => {
+  const box = sandbox(t);
+  const manifest = box.app();
+  const file = join(manifest.folder, 'plan.html');
+  writeFileSync(file, '<p>plan</p>');
+  const { pages: [surface] } = box.json(['view', file]);
+  assert.ok(surface.host);
+  assert.equal(surface.terminal, null);
+  const first = box.json(['surface', 'done', '--id', surface.id, '--bundle', box.bundle('first', 'First pass')]);
+  const second = box.json(['surface', 'done', '--id', surface.id, '--bundle', box.bundle('second', 'Updated pass')]);
+  assert.equal(second.standalone, true);
+  assert.notEqual(first.artifact, second.artifact);
+  assert.equal(box.manifest(manifest.id).surfaces[0].host, surface.host);
+});
+
+test('a window that switched to standalone after a failed send never retries on Copy link', (t) => {
+  const { box, manifest, surface } = openWindow(t);
+  box.setState({ sendFails: true });
+  const first = box.json(['surface', 'done', '--id', surface.id, '--bundle', box.bundle('blocked')]);
+  assert.equal(first.deliveryError, 'terminal is blocked');
+  assert.equal(box.manifest(manifest.id).surfaces[0].terminal, null);
+  box.setState({ sendFails: false });
+  box.clearCalls();
+  const next = box.json(['surface', 'done', '--id', surface.id, '--bundle', box.bundle('updated')]);
+  assert.equal(next.standalone, true);
+  assert.deepEqual(box.actions(), []);
+});
+
 test('a standalone pane keeps its record after done, so it can be found and sent again', (t) => {
   const box = sandbox(t);
   box.setState({ spaces: [space('sp1', [tab('tb1', [terminal('t1', 'p1')])])], selected: 'sp1' });
   const page = join(box.folder('pages'), 'plan.html');
   writeFileSync(page, '<p>plan</p>');
-  const surface = box.json(['surface', 'open', '--type', 'page', '--file', page, '--standalone']);
+  const surface = box.json(['surface', 'open', '--type', 'page', '--in-pane', '--file', page, '--standalone']);
 
   box.json(['surface', 'done', '--id', surface.id, '--bundle', box.bundle('bundle-first')]);
   assert.deepEqual(box.manifest('standalone').surfaces.map((item) => item.id), [surface.id]);
@@ -522,7 +553,7 @@ test('a board opens in its own window, in a terminal with no pane', (t) => {
   assert.equal(surface.hostTerminal, 't90');
 });
 
-test('a note opens in a window and a page opens in a pane', (t) => {
+test('notes and pages default to windows associated with their tab', (t) => {
   const box = sandbox(t);
   const manifest = box.app();
   const owner = manifest.terminals[0].terminal;
@@ -533,8 +564,10 @@ test('a note opens in a window and a page opens in a pane', (t) => {
 
   box.clearCalls();
   const page = box.json(['surface', 'open', '--type', 'page', '--file', 'http://localhost:3000/', '--terminal', owner]);
-  assert.equal(box.actions()[0][2], 'pane.split');
-  assert.equal(page.host, undefined);
+  assert.equal(box.actions()[0][1], 'run');
+  assert.equal(page.pane, null);
+  assert.equal(page.tabId, manifest.terminals[0].tabId);
+  assert.equal(box.json(['surface', 'list']).at(-1).tabId, page.tabId);
 });
 
 test('done on a window sends and shows the terminal, and closes no pane', (t) => {
@@ -767,7 +800,7 @@ test('reopening a file in an open pane focuses it even with --window', (t) => {
   const manifest = box.app();
   const owner = manifest.terminals[0].terminal;
   const file = noteFile(manifest, 'page.html');
-  const first = box.json(['surface', 'open', '--type', 'page', '--file', file, '--terminal', owner]);
+  const first = box.json(['surface', 'open', '--type', 'page', '--in-pane', '--file', file, '--terminal', owner]);
   box.clearCalls();
 
   const again = box.json(['surface', 'open', '--type', 'page', '--window', '--file', file, '--terminal', owner]);
@@ -794,7 +827,7 @@ test('pop moves a pane into a window on the same id, data and file', (t) => {
   const manifest = box.app();
   const owner = manifest.terminals[0].terminal;
   const file = noteFile(manifest, 'page.html');
-  const surface = box.json(['surface', 'open', '--type', 'page', '--file', file, '--title', 'Plan', '--terminal', owner]);
+  const surface = box.json(['surface', 'open', '--type', 'page', '--in-pane', '--file', file, '--title', 'Plan', '--terminal', owner]);
   box.clearCalls();
 
   const result = box.json(['surface', 'pop', '--id', surface.id, '--to', 'window']);
@@ -842,7 +875,7 @@ test('pop to a pane from a closed window starts the pane and kills nothing', (t)
 
   box.json(['surface', 'pop', '--id', surface.id, '--to', 'pane']);
 
-  assert.deepEqual(box.actions().map((call) => call[2] ?? call[1]), ['pane.split']);
+  assert.deepEqual(box.actions().filter((call) => call[0] !== 'osascript').map((call) => call[2] ?? call[1]), ['pane.split', 'pane.focus']);
 });
 
 test('pop to a pane splits beside the chat pane of a flipped owner', (t) => {
@@ -951,4 +984,81 @@ test('pop finishes the move when its stdout closes early', async (t) => {
   assert.equal(code, 0);
   const [record] = box.manifest(manifest.id).surfaces;
   assert.deepEqual([record.pane, record.host], [null, 't90']);
+});
+
+test('a standalone window pops back beside its original pane after a tab switch without adopting an agent', (t) => {
+  const box = sandbox(t);
+  box.setState({
+    spaces: [space('sp1', [tab('tb1', [terminal('t1', 'p1')]), tab('tb2', [terminal('t2', 'p2')])])],
+    selected: 'sp1', selectedTab: 'tb1', selectedPane: 'p1',
+  });
+  const surface = box.json(['surface', 'open', '--type', 'note', '--standalone']);
+  box.setState({ selectedTab: 'tb2', selectedPane: 'p2' });
+  box.clearCalls();
+  const result = box.json(['surface', 'pop', '--id', surface.id]);
+  const split = box.actions().find((call) => call[2] === 'pane.split');
+  assert.equal(split[split.indexOf('--pane') + 1], 'p1');
+  assert.equal(hostEnvOf(split).HWS_TERMINAL, '');
+  assert.deepEqual(box.actions().find((call) => call[2] === 'pane.focus'), ['herdr-app', 'do', 'pane.focus', '--pane', result.pane]);
+});
+
+test('a flipped review keeps its tab label through resume and returns beside the chat', (t) => {
+  const box = sandbox(t);
+  const manifest = box.app();
+  const { owner, chatPane } = flipToChat(box, manifest);
+  const { spaces } = box.state();
+  const tabId = manifest.terminals[0].tabId;
+  spaces[0].tabs.find((item) => item.id === tabId).name = 'Design review';
+  box.setState({ spaces });
+  const file = join(manifest.folder, 'design.html');
+  writeFileSync(file, '<p>hello</p>');
+  const surface = box.json(['review', file, '--terminal', owner]);
+  assert.equal(surface.tabId, tabId);
+  assert.match(runEnvOf(hcRuns(box)[0]).HWS_SURFACE_OWNER, /Design review/);
+  box.setState({ hc: { ...box.state().hc, t90: 'missing' } });
+  box.json(['surface', 'resume', '--id', surface.id]);
+  assert.match(runEnvOf(hcRuns(box).at(-1)).HWS_SURFACE_OWNER, /Design review/);
+  box.json(['surface', 'pop', '--id', surface.id]);
+  const split = box.actions().find((call) => call[2] === 'pane.split');
+  assert.equal(split[split.indexOf('--pane') + 1], chatPane);
+});
+
+test('a plain shell provides placement but never becomes the recipient', (t) => {
+  const box = sandbox(t);
+  const manifest = box.app();
+  const owner = manifest.terminals[0].terminal;
+  const file = noteFile(manifest, 'plan.html');
+  box.setState({ hc: { [owner]: { foreground: { name: 'zsh', pid: 101, argv: ['/bin/zsh'] } } } });
+  const page = box.json(['view', file, '--terminal', owner]).pages[0];
+  assert.equal(page.terminal, null);
+  assert.equal(page.workspace, manifest.id);
+  assert.equal(page.originPane, box.state().spaces[0].tabs[0].terminals[0].pane);
+  assert.equal(runEnvOf(hcRuns(box)[0]).HWS_TERMINAL, '');
+  assert.equal(box.hws(['review', file, '--terminal', owner]).code, 1);
+  assert.equal(box.hws(['ask', '--terminal', owner], {}, '[{"id":"q","text":"Ready?","kind":"text"}]').code, 1);
+  assert.equal(box.manifest(manifest.id).surfaces.length, 1);
+});
+
+test('Done saves locally when the agent exits, changes session or cannot be identified', (t) => {
+  const box = sandbox(t);
+  const manifest = box.app();
+  const owner = manifest.terminals[0].terminal;
+  for (const replacement of [
+    { foreground: { name: 'zsh', pid: 4321 }, status: { app: 'claude-code' } },
+    { foreground: { name: 'claude', pid: 6789 } },
+    { foreground: { name: 'vim', pid: 4321 } },
+    { foreground: null },
+    { session: 'other-session' },
+  ]) {
+    box.setState({ hc: {} });
+    const page = box.json(['surface', 'open', '--type', 'note', '--terminal', owner]);
+    if (replacement.session) box.json(['register', '--terminal', owner, '--session', replacement.session]);
+    else box.setState({ hc: { [owner]: replacement } });
+    box.clearCalls();
+    const result = box.json(['surface', 'done', '--id', page.id, '--bundle', box.bundle('bundle-' + page.id)]);
+    assert.equal(result.standalone, true);
+    assert.match(result.deliveryError, /Copy link/);
+    assert.equal(box.manifest(manifest.id).surfaces.at(-1).terminal, null);
+    assert.ok(!box.actions().some((call) => call[1] === 'send'));
+  }
 });

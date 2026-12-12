@@ -164,7 +164,7 @@ Use this when the user wants to look over a page or document you wrote, and agai
 hws review FILE
 ```
 
-FILE is an `.html` or `.md` file, or the id of an artifact that tracks one. The page opens in a pane beside this terminal, or beside the chat when the user has flipped this agent to Chat. Run `hws review FILE --window` instead when the user asks for the page in its own window. A kept workspace tracks the file as an artifact where it sits, so do not register it again.
+FILE is an `.html` or `.md` file, or the id of an artifact that tracks one. The review opens in a window tied to this terminal. Use `hws review FILE --in-pane` when the user asks for a split beside the terminal or chat. A kept workspace tracks the file as an artifact where it sits, so do not register it again.
 
 The round trip has four steps.
 
@@ -181,7 +181,7 @@ Never pass `--standalone` when you have a terminal. That page has no agent attac
 
 ## Ask the user through a surface
 
-A surface is a sketch, note or page tied to this terminal. A sketch or note opens in its own window. A page opens in a pane beside this terminal, or beside the chat for an agent flipped to Chat. Open one only when the user asks for it. Never open a surface unasked. The one exception is the last line of a review's comments, which asks you to run `hws review` again.
+A surface is a sketch, note or page tied to this terminal. New surfaces open in their own windows. Use `--in-pane` with `hws surface open`, `hws review`, `hws ask` or HTML via `hws view` for a split beside this terminal or its chat. Open one only when the user asks for it. Never open a surface unasked. The one exception is the last line of a review's comments, which asks you to run `hws review` again.
 
 ```bash
 hws surface open --type board|note --title X --terminal $HC_TERMINAL_ID
@@ -198,6 +198,7 @@ The user can move a surface between a pane and a window with Pop out and Pop in.
 | Work | Run |
 |---|---|
 | An `.md` or `.html` file, or the artifact that tracks one | `hws review ARTIFACT` |
+| Images, HTML, Markdown, PDFs, Office docs or code files to view in Herdr | `hws view FILE...` |
 | A finished sketch, which is a `board` artifact | `hws surface open --type board --artifact A --terminal $HC_TERMINAL_ID` |
 | An `.excalidraw` file | `hws surface open --type board --file F --terminal $HC_TERMINAL_ID` |
 | A sketch or note draft listed under `surfaces` in `hws current --json` | `hws surface resume --id S` |
