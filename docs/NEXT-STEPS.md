@@ -13,7 +13,13 @@ Checked the [December 12 code](https://github.com/skyam25/herdr-workspaces/commi
 | Mods | 593 passed. The sandbox blocked the Codex process lookup tests on the first run. |
 | Surface | 1,282 passed across 130 files. TypeScript passed. The sandboxed run was stopped after repeated CLI timeouts. |
 
-The mod and Surface results are from reruns with access to local processes and sockets. This release check did not exercise a live Herdr window, the terminal driver or a multi-day session. The [December 12 review](HERDR-REVIEW.md) records the previous integration checks and remaining memory questions.
+The mod and Surface results are from reruns with access to local processes and sockets. Live Herdr interaction and a multi-day session remain untested for this release. The [December 12 review](HERDR-REVIEW.md) records the previous integration checks and remaining memory questions.
+
+### Dependency follow-up
+
+Updated Pixel and its native packages to 0.4.23. The host uses React 19.2.9 to satisfy Pixel's `~19.2.0` peer range. The editor uses React 19.3.1. Both production audits were clear. The full editor audit still reports the [moderate glob advisory](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g) through the standalone electron-builder tools. Recheck when the packager updates.
+
+On the same Mac, all five zoom checks passed. The [isolated terminal driver](../surface/test/verify.py) passed [28 checks in seven full-frame scenarios and four more with patched frames](../surface/evidence/pixel-0.4.23.json). These covered sketch delivery, new and edited notes, page comments, an ended recipient, and saving on hangup and termination. Patched mode repeated the new-note scenario. The driver used a fake `hws` and separate data, socket and evidence paths.
 
 ## Priority manual checks
 
@@ -158,7 +164,7 @@ Pixel streams frames through the terminal. Early tests showed a full-window boar
 - [ ] Revisit a board inside the pane if Herdr ships a browser mod that can load a local app. Patching Herdr is ruled out.
 - [ ] Add the host address to the manifest through `hws`.
 
-The current host uses Pixel 0.4.11 with patched frames. `surface/still.cjs` suppresses idle animation. Whole-pane repaints still cost a full frame.
+The current host uses Pixel 0.4.23 with patched frames. `surface/still.cjs` suppresses idle animation. Whole-pane repaints still cost a full frame.
 
 Measured on 2026-12-04 in a separate Herdr 0.1.20 window of 1994 by 1211 points, with a page that draws its frame number as a barcode 30 times a second. `herdr-app shot` ran about 20 times a second, so 20 a second means the pane kept up with every shot.
 
