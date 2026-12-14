@@ -1,64 +1,55 @@
 # Herdr Workspaces
 
-Typed workspaces for the Herdr app, with boards, notes and page review glued to the terminal that asked for them.
+Keep a project's terminals, agent sessions, tasks and files together in [Herdr](https://herdr.dev). Ask an agent to show you a draft, pin comments on the page, then press **Done** to send them back to the session that opened it. When you return later, the workspace keeps a current note, decisions and links to earlier sessions.
 
-`docs/GUIDE.md` explains what it does and how to move off Agent Brief. Interfaces are in `docs/CONTRACT.md`.
-
-## Parts
-
-| Folder | Holds |
-|---|---|
-| `bin/hws`, `core/` | The CLI that creates, tracks and closes workspaces |
-| `surface/` | The companion app. Sketches, notes, review pages and questions, in a Herdr pane through Pixel or in their own window |
-| `mods/` | Herdr mods: launcher, workspace panel, Brief |
-| `plugin/` | Claude Code plugin: workspace awareness and the `/workspace` command |
+[Guide](docs/GUIDE.md) · [Command reference](docs/CONTRACT.md#cli-hws) · [Releases](https://github.com/skyam25/herdr-workspaces/releases)
 
 ## Install
 
-You need [Herdr](https://herdr.dev), Node 20 or newer with npm, and Claude Code. macOS is tested end to end. Linux installs and passes its tests, but nobody has confirmed yet that surfaces draw correctly in a real Herdr window there.
+Use macOS or Linux with Herdr 0.1.19 or newer, Git, Node.js 20 or newer, npm and Claude Code. Make sure `herdr-app`, `hc` and `claude` are on your PATH. CI checks installation and tests on both platforms. Drawing in a live Herdr window on Linux still needs verification.
 
 ```sh
 git clone https://github.com/skyam25/herdr-workspaces.git ~/.local/share/herdr-workspaces
 sh ~/.local/share/herdr-workspaces/install.sh
 ```
 
-Keep the folder where you cloned it, because `hws` and the plugin run from it.
+Keep the checkout in place. The installer links `~/.local/bin/hws` to it, installs the Herdr mods, Pixel and the Claude Code plugin, prepares the surface app and runs `hws doctor`. It verifies a prebuilt archive for the matching `surface/app` tree when available. Otherwise npm fetches the pinned pnpm version for a local build.
 
-The installer links `hws`, copies the mods, installs Pixel, prepares the surface, adds the Claude plugin, and finishes with `hws doctor`. It can run again safely. If one part fails, the others still install and the report names the fix.
+- If your shell can't find `hws`, add `~/.local/bin` to your PATH.
+- The first install switches an open Herdr window to the `hws` layout. If Herdr was closed, open it and run `herdr-app do layout.switch --name hws`. Use `--name main` to switch back. Later installs keep your choice.
+- Start a new Claude Code session or run `/reload-plugins` in an existing one. Herdr loads the layout and mods without a restart.
 
-A new install switches the Herdr window to the `hws` layout, which holds the Workspaces sidebar and launcher. Herdr loads mods and layouts live, so it needs no restart. `herdr-app do layout.switch --name main` goes back and `--name hws` returns. Later installs and updates keep the layout you chose.
+## Try a workspace
 
-The installer downloads a prebuilt surface when CI has published one for that commit. Otherwise it builds the surface with a pinned pnpm that npm fetches, so you do not install pnpm yourself.
+1. Click **+** beside **Workspaces** and choose **New workspace…**. Pick an existing project folder under **Claude runs in**. Leave **Workspace files in** blank to keep workspace files under `.herdr-workspace/`, or choose a separate existing folder.
+2. Start Claude Code in the new space and run `/workspace` to see its context. Switch between **Chat** and **Terminal** in the pane header. That switch also works with Codex. The session hook and bundled skills come from Claude Code.
+3. Ask the agent to draft a Markdown file and open it with `hws review`. Pin a comment and press **Done**. If the original session can no longer be verified, use **Copy link** or **Open terminal** to pass on the work.
+4. Open **Workspace** to see the agent log, notes and artifacts. Choose **Add tasks** for a shared task board. Use **Tidy** to review a proposed update to the current note and decision log.
 
-Update with `hws update`, which pulls `main`, reinstalls every part when the installed version differs from the checkout, and runs the checks. It also finishes the job after a manual `git pull` or a failed install. `hws doctor` checks the install and says when GitHub has newer commits or the install is stale.
+To start from an existing space, right-click its row and choose **Move to workspace…**. For a quick experiment, choose **Throwaway** in the launcher. **Find past work…** brings back archived workspaces and recently closed throwaways.
 
-The command palette lists Herdr Workspaces commands in its Workspaces group. `mods/keys.example.json` lists suggested key bindings for `~/.config/herdr-app/keys.json`.
+## Read, review and keep work
 
-## Test
-
-| Part | Command |
+| Goal | How |
 |---|---|
-| CLI | `npm test` |
-| Plugin | `cd plugin && node --test tests/*.test.mjs` |
-| Mods | `cd mods && node --import ./test/register.mjs --test test/*.test.mjs` |
-| Surface app | `cd surface/app && pnpm test` |
-| Surface in a pty | `python3 surface/test/verify.py` |
+| Read files side by side with a terminal | Run `hws view README.md package.json` from this checkout in Herdr. Viewer opens both files in tabs. You can also Cmd-click supported paths in a terminal. |
+| Review HTML | `hws view page.html` opens an interactive page. Use `hws view --raw page.html` to inspect its source in Viewer. |
+| Comment on a draft or edit it | In **Outputs**, click a Markdown file to read it. Choose **Review** for comments or **Open as note** to edit. |
+| Sketch or take notes | Use the agent pane's **+** menu to send the result back to that agent. The launcher's **New sketch** and **New note** open standalone. |
+| Pick up an earlier session | Open **Agents** in the Workspace panel, or have Claude search earlier sessions with `hws session search WORDS`. |
 
-## Using it
+Sketches, notes, reviews and questions open in windows by default. On macOS they share one **Herdr Surfaces** Dock icon. **Pop in** moves a surface beside its terminal or chat. **Pop out** returns it to a window.
 
-- The Workspaces section in the sidebar lists workspaces and opens the launcher with its +.
-- Open the launcher to pick a normal terminal, a workspace, a throwaway, or a standalone sketch or note.
-- A surface opens with `hws surface open --type board --title X --terminal "$HC_TERMINAL_ID"`.
-- New surfaces open as windows grouped under Herdr Surfaces. Pop in puts a surface beside its terminal or chat. Done delivers to the original terminal and closes the window or pane. The work stays in `.herdr-workspace/` inside the workspace folder.
-- A standalone surface offers Open terminal and Copy link.
-- An agent shows a page for comments with `hws review FILE`. Done sends the comments back and clears them from the page, and the agent runs the command again after its changes.
-- An agent asks the person a round of questions with `hws ask`. The answers arrive as its next prompt.
-- An agent declares a deliverable with `hws output add`, and it shows under Outputs in the right panel.
-- An agent draws on a sketch or edits an outline with `hws surface cli -- VERB`.
-- `hws resume` restarts recorded Claude sessions after a reboot.
-- Delivery failures are written to `~/.local/state/herdr-workspaces/delivery.log`.
-- `hws migrate agent-brief` reports what Agent Brief left behind and the instructions that still name it. `--import` keeps its boards and drafts as Unfiled work, and `--apply` uninstalls the plugin and moves the rest to the Trash.
+Use **Save** on a sketch, note or review before pressing **Done**, or choose **Keep** on a delivered artifact to retain it. By default, eligible unsaved drafts and temporary deliveries go to the Trash seven days after pruning first finds them without a live owner. See [what expires](docs/CONTRACT.md#lifetime) and [how throwaways differ](docs/CONTRACT.md#temporary-throwaways).
+
+## Update and troubleshoot
+
+Run `hws update` with the installation checkout clean and on `main`. It pulls with fast-forward only and reinstalls components when needed. Run `hws doctor` to check the install, versions and layout. Delivery failures are logged in `~/.local/state/herdr-workspaces/delivery.log` by default.
+
+- [Suggested key bindings](mods/keys.example.json) go in `~/.config/herdr-app/keys.json`.
+- [Moving off Agent Brief](docs/GUIDE.md#moving-off-agent-brief) starts with the read-only `hws migrate agent-brief` report.
+- [Development and tests](CLAUDE.md#commands) covers the CLI, plugin, mods, surface app and terminal driver.
 
 ## License
 
-MIT. See `LICENSE`. `mods/NOTICE.md` records third-party code and its licenses.
+[MIT](LICENSE). See [third-party notices](mods/NOTICE.md) for the imported mods and their licenses.
