@@ -6,14 +6,16 @@
 // Exits nonzero when a check fails.
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from '@playwright/test';
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SURFACE = resolve(APP, '..');
-const ROOT = '/tmp/hws-surface-verify-web';
+const ROOT = mkdtempSync(join(process.env.HWS_VERIFY_ROOT || '/tmp', 'hws-web-'));
+console.log('Evidence', ROOT);
+const launch = name => ENGINES[name].launch(name === 'chromium' ? { executablePath: process.env.HWS_VERIFY_CHROMIUM } : {});
 const VIEWPORT = { width: 1750, height: 1070 };
 const ENGINES = { webkit, chromium };
 const STROKE_STEPS = 240;
@@ -37,7 +39,6 @@ async function until(test, timeoutMs, what) {
 
 function startSurface(id, { type = 'board', title = 'flow', file = () => '' } = {}) {
   const root = join(ROOT, id);
-  rmSync(root, { recursive: true, force: true });
   mkdirSync(join(root, 'data'), { recursive: true });
   const drop = /^(HERDR|GHOSTTY|TERM_PROGRAM|KITTY|TMUX|ELECTRON_RUN_AS_NODE|TERMINAL_BROWSER|COMPANION_|HWS_|HC_)/;
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !drop.test(key)));
@@ -52,7 +53,7 @@ function startSurface(id, { type = 'board', title = 'flow', file = () => '' } = 
     HWS_SURFACE_TITLE: title,
     HWS_SURFACE_FILE: file(root),
     HWS_FOLDER: root,
-    COMPANION_SOCKET: `/tmp/hws-w-${id}.sock`,
+    COMPANION_SOCKET: join(ROOT, id + ".sock"),
     COMPANION_DATA_DIR: join(root, 'data'),
     HWS_BIN: join(SURFACE, 'test/fake-hws'),
     HWS_CLIPBOARD_FILE: join(root, 'clipboard.txt'),
@@ -99,18 +100,64 @@ async function strokeAndMeasure(page) {
     window.__meter.running = false;
     return { frames: window.__meter.frames, gaps: window.__meter.gaps, delays: window.__meter.delays };
   });
-  return { fps: meter.frames / seconds, gap: median(meter.gaps), gapP95: p95(meter.gaps), delay: median(meter.delays), delayP95: p95(meter.delays), moves: meter.delays.length };
+  return { frames: meter.frames, seconds, fps: meter.frames / seconds, gap: median(meter.gaps), gapP95: p95(meter.gaps), delay: median(meter.delays), delayP95: p95(meter.delays), moves: meter.delays.length };
 }
 
 const fixed = (n) => n.toFixed(1);
 
+// Compare direct rendering with the JPEG transport used by a Web Tab style
+// pane. This counts CDP frames, before file I/O, GPUI decode and presentation.
+async function compareHosts(page) {
+  const cdp = await page.context().newCDPSession(page);
+  let frames = 0;
+  let bytes = 0;
+  let counting = false;
+  cdp.on('Page.screencastFrame', ({ sessionId, data }) => {
+    if (counting) {
+      frames++;
+      bytes += Buffer.byteLength(data, 'base64');
+    }
+    void cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
+  });
+  try {
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 85, everyNthFrame: 1,
+      maxWidth: VIEWPORT.width * 2, maxHeight: VIEWPORT.height * 2 });
+    await page.waitForTimeout(350);
+    counting = true;
+    const stats = await strokeAndMeasure(page);
+    counting = false;
+    await cdp.send('Page.stopScreencast');
+    console.log(`INFO chromium screencast renderer_fps=${fixed(stats.fps)} jpeg_fps=${fixed(frames / stats.seconds)} frames=${frames} MiB_per_s=${fixed(bytes / stats.seconds / 1048576)} moves=${stats.moves}`);
+    check('chromium', 'jpeg_stream', frames > 1 && stats.moves > 0);
+  } finally {
+    await cdp.detach();
+  }
+
+  // A docked page must survive a narrow slot and a return from another tab.
+  const other = await page.context().newPage();
+  await other.bringToFront();
+  await page.setViewportSize({ width: 640, height: 760 });
+  await page.bringToFront();
+  await page.waitForFunction(() => innerWidth === 640 && document.hasFocus());
+  const canvas = page.locator('.excalidraw canvas').first();
+  await page.waitForTimeout(300);
+  const narrow = await canvas.boundingBox();
+  check('chromium', 'narrow_board', narrow?.width > 0 && narrow.width <= 640);
+  await other.close();
+  await page.setViewportSize(VIEWPORT);
+  await page.waitForFunction(() => innerWidth === 1750);
+  await page.waitForTimeout(300);
+  check('chromium', 'restored_board', (await canvas.boundingBox())?.width > narrow?.width);
+}
+
 async function runEngine(name) {
+  const browser = await launch(name);
   const surface = startSurface(`${name}1`);
-  const browser = await ENGINES[name].launch();
   const errors = [];
   try {
     const url = await until(() => existsSync(surface.urlFile) && readFileSync(surface.urlFile, 'utf8'), 30000, 'the web url');
-    const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 2 });
+    const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 2 });
+    const page = await context.newPage();
     page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
     page.on('console', (message) => {
       if (message.type() === 'error') errors.push(message.text());
@@ -125,6 +172,7 @@ async function runEngine(name) {
     const stats = await strokeAndMeasure(page);
     console.log(`INFO ${name} stroke fps=${fixed(stats.fps)} frame_gap_ms=${fixed(stats.gap)} p95=${fixed(stats.gapP95)} move_to_frame_ms=${fixed(stats.delay)} p95=${fixed(stats.delayP95)} moves=${stats.moves}`);
     check(name, 'stroke_frames', stats.frames !== 0 && stats.moves > 0);
+    if (name === 'chromium' && process.env.HWS_COMPARE_HOSTS === '1') await compareHosts(page);
     await page.waitForTimeout(800);
     await page.screenshot({ path: join(surface.root, 'after-stroke.png') });
 
@@ -165,8 +213,8 @@ function demoPage(root) {
 }
 
 async function runPage(name) {
+  const browser = await launch(name);
   const surface = startSurface(`${name}page`, { type: 'page', title: 'demo', file: demoPage });
-  const browser = await ENGINES[name].launch();
   const errors = [];
   try {
     const url = await until(() => existsSync(surface.urlFile) && readFileSync(surface.urlFile, 'utf8'), 30000, 'the web url');

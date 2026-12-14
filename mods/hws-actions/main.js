@@ -5,7 +5,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, theme, closeOverlay, exec, appHome, writeTextFile, shared, setShared, run } from "herdr";
+import { window, layout, focused, props, theme, closeOverlay, exec, appHome, writeTextFile, shared, setShared, run } from "herdr";
 import { hws, submitDialog, problemLine } from "./hws.js";
 import { openBoard } from "./board.js";
 
@@ -64,12 +64,12 @@ export default class Actions extends View {
     return hws(["surface", "open", "--type", type, ...extra, ...this.owner()]);
   }
 
-  async writeFromReply(text) {
+  async fromReply(text, type) {
     const dir = `${appHome()}/data/hws-actions`;
     await exec("mkdir", ["-p", dir]);
     const file = `${dir}/reply-${Date.now()}.md`;
     await writeTextFile(file, text, null);
-    await this.openSurface("note", ["--file", file]);
+    await this.openSurface(type, ["--file", file, ...(type === "page" ? ["--title", "Review reply"] : [])]);
   }
 
   async reviewPage() {
@@ -95,6 +95,18 @@ export default class Actions extends View {
     dropFromList(id);
   }
 
+  dockRow(b, title) {
+    const slot = layout()?.children?.at(-1);
+    if (!b.open || window()?.platform !== "macos" || slot?.id !== "surface-dock" || slot.content?.props?.view !== "dock") return [];
+    const dock = shared("hws.dock");
+    if (dock && dock.id !== b.id) return [];
+    const terminal = props().terminal;
+    return [{ id: `dock-${b.id}`, name: `${dock ? "Undock" : "Dock"} ${title}`, icon: "pane", work: () => {
+      const { space, tab } = focused();
+      setShared("hws.dock", dock ? null : { id: b.id, terminal, space, tab, title, at: Date.now() });
+    } }];
+  }
+
   // An untitled window carries its type as its title. A person reads a board as a sketch.
   boardRows(boards) {
     return boards.flatMap((b, i) => {
@@ -103,6 +115,7 @@ export default class Actions extends View {
       const title = !b.title || b.title === type ? kind.name : b.title;
       return [
         { id: `board-${b.id}`, name: `${b.open ? "Show" : "Resume"} ${title}`, icon: kind.icon, divided: i === 0, work: () => hws(["surface", "resume", "--id", b.id]) },
+        ...this.dockRow(b, title),
         ...(canSave(b) ? [{ id: `save-${b.id}`, name: `Save ${title}`, icon: "save", work: () => this.saveBoard(b.id) }] : []),
         ...(b.open
           ? [{ id: `pop-${b.id}`, name: `Move ${title} into a pane`, icon: "pane", work: () => this.moveIntoPane(b.id) }]
@@ -120,7 +133,10 @@ export default class Actions extends View {
     return [
       { id: "sketch", name: "Sketch", icon: "sketch", work: () => this.openSurface("board") },
       { id: "write", name: "Write a note", icon: "write", work: () => this.openSurface("note") },
-      ...(p.lastReply ? [{ id: "write-reply", name: "Write a note from last reply", icon: "reply", work: () => this.writeFromReply(p.lastReply) }] : []),
+      ...(p.lastReply ? [
+        { id: "write-reply", name: "Write a note from last reply", icon: "reply", work: () => this.fromReply(p.lastReply, "note") },
+        { id: "review-reply", name: "Review last reply", icon: "review", work: () => this.fromReply(p.lastReply, "page") },
+      ] : []),
       { id: "review", name: "Review a page…", icon: "review", work: () => this.reviewPage() },
       ...(p.chat ? [{ id: "attach", name: "Attach file…", icon: "attach", work: () => setShared("hws-chat.attach", { pane: p.pane, at: Date.now() }) }] : []),
       { id: "tasks", name: "Tasks", icon: "tasks", divided: true, work: openBoard },

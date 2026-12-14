@@ -209,6 +209,19 @@
           }
         }
       ]
+    },
+    {
+      "id": "surface-dock",
+      "type": "block",
+      "hidden": true,
+      "size": { "px": 624 },
+      "min": 496,
+      "max": 1400,
+      "background": "chrome",
+      "content": {
+        "mod": "hws-panel",
+        "props": { "view": "dock" }
+      }
     }
   ]
 }

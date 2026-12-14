@@ -7,8 +7,12 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, panes, spaces, focused, props, exec, hc, theme, run, openOverlay, closeOverlay, readTextFile, shared, watchFolder } from "herdr";
+import { agents, panes, spaces, focused, props, exec, hc, theme, run, openOverlay, closeOverlay, readTextFile, shared, setShared, watchFolder } from "herdr";
 import { hws, message, submitDialog, openWorkspaceForm, checkFolder, fillParent, makeInput, focusField, formKeys, dialogRoot, dialogFooter, labeled, field, areaField, button, folderRow, problemLine, tilde } from "./hws.js";
+import { initSearch, openSearch } from "./search.js";
+import { SurfaceDock, dockView } from "./dock.js";
+import { Navigation } from "./navigation.js";
+import { initSwitcher, renderPicker } from "./picker.js";
 import { startSidebar, drawSidebar } from "./sidebar.js";
 import { everyWhileShown } from "./visible.js";
 import { initRename, renderConfirm, renderRename, renderRowMenu, renderStageMenu } from "./rowmenu.js";
@@ -42,7 +46,15 @@ export default class Panel extends View {
     if (this.view === "toggle") {
       cx.spawn(async () => this.toggle());
     } else if (this.view === "sidebar") {
+      this.dock = new SurfaceDock();
       this.sidebar = startSidebar(cx);
+      this.navigation = new Navigation(this.sidebar, cx, openSearch);
+    } else if (this.view === "dock") {
+      // The sidebar holds the connection while the slot is hidden.
+    } else if (this.view === "search") {
+      initSearch(this, cx, p);
+    } else if (this.view === "switcher") {
+      initSwitcher(this, cx, p);
     } else if (this.view === "promote") {
       const submit = (cx) => this.promote(cx);
       makeInput(this, "name", { value: p.name ?? "", placeholder: "Untitled workspace", submit });
@@ -81,6 +93,7 @@ export default class Panel extends View {
       this.agentsAsk = 0;
       this.showAllAgents = false;
       this.contextTrail = [];
+      this.relatedAt = shared("hws.related")?.at;
       this.showHistory = false;
       this.match = null;
       this.showSuperseded = false;
@@ -317,9 +330,42 @@ export default class Panel extends View {
     this.act(`reveal-${path}`, () => revealPath(path), cx);
   }
 
+  compareRound(round, cx) {
+    const workspace = this.manifests.find(w => w.spaces.includes(this.spaceId));
+    if (!workspace) return;
+    const reading = { title: "Changes since review", reveal: round.file, isLoading: true };
+    this.reading = reading;
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const result = await hws(["artifact", "changes", round.id, "--workspace", workspace.id]);
+        const warning = "The file has changed since Done. Check earlier comments against the current text.";
+        const fence = "~".repeat(Math.max(3, ...(result.diff.match(/~+/g) ?? []).map(s => s.length + 1)));
+        reading.text = result.changed ? [warning, fence + "diff", result.diff, fence,
+          result.truncated ? "Showing the first 24,000 characters." : ""].join("\n") : "No changes since this review.";
+      } catch (e) {
+        reading.text = message(e);
+      }
+      reading.isLoading = false;
+      cx.notify();
+    });
+  }
+
+  searchWorkspace(workspace) {
+    openSearch(workspace, this.spaceId);
+  }
+
+  recordRelated() {
+    const pane = panes().find(p => p.tab === focused()?.tab && p.mod === MOD);
+    if (!pane) return;
+    this.relatedAt = Date.now();
+    setShared("hws.related", { pane: pane.pane, ref: this.contextTrail.at(-1) ?? null, at: this.relatedAt });
+  }
+
   citeAction(cite, workspace, cx) {
     if (cite.kind === "topic" || cite.kind === "decision") {
       this.contextTrail = [cite.kind + ":" + cite.value];
+      this.recordRelated();
       cx.notify();
       return;
     }
@@ -580,6 +626,12 @@ export default class Panel extends View {
     if (this.manifests === null) return this.renderMessage(t, "Loading…");
     const workspace = this.manifests.find((m) => m.spaces.includes(spaceId));
     if (!workspace) return this.renderOutside(t);
+    const dest = shared("hws.related");
+    if (dest?.pane && dest.pane === f?.pane && dest.at !== this.relatedAt) {
+      this.relatedAt = dest.at;
+      this.contextTrail = dest.ref ? [dest.ref] : [];
+      this.reading = null;
+    }
     this.watch(workspace.dir, cx);
     return this.renderWorkspace(t, workspace);
   }
@@ -707,7 +759,13 @@ export default class Panel extends View {
   render(cx) {
     const t = theme();
     if (this.view === "toggle") return div();
-    if (this.view === "sidebar") return drawSidebar(this.sidebar);
+    if (this.view === "dock") return dockView(t);
+    if (this.view === "sidebar") {
+      this.dock.observe(cx);
+      this.navigation.observe();
+      return drawSidebar(this.sidebar);
+    }
+    if (this.view === "switcher" || this.view === "search") return renderPicker(t, this);
     if (this.view === "decide") return this.renderDecide(t);
     if (this.view === "promote") return this.renderPromote(t);
     if (this.view === "add-space") return this.renderAddSpace(t);

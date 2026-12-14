@@ -280,3 +280,21 @@ test('switching to Review keeps the same editor and files Done as feedback', (t)
   assert.equal(round.role, 'feedback');
   assert.equal(round.reviewOf, again.artifact);
 });
+
+test('saved feedback compares the source at Done with the current tracked file and detects a modified baseline', t => {
+  const box = sandbox(t);
+  const m = box.app();
+  const file = pageIn(m);
+  const surface = box.json(['review',file,'--terminal',m.terminals[0].terminal]);
+  box.json(['surface','save','--id',surface.id]);
+  box.json(['surface','done','--id',surface.id,'--bundle',box.bundle('review-v1')]);
+  const round = box.manifest(m.id).artifacts.at(-1);
+  const cmd = ['artifact','changes',round.id,'--workspace',m.id];
+  assert.equal(box.json(cmd).changed,false);
+  writeFileSync(file,'<p>revised</p>');
+  const result = box.json(cmd);
+  assert.match(result.diff,/-<p>plan<\/p>/);
+  assert.match(result.diff,/\+<p>revised<\/p>/);
+  writeFileSync(join(round.path,'review-source.txt'),'not the original');
+  assert.match(box.hws(cmd).stderr,/copy has changed/);
+});
