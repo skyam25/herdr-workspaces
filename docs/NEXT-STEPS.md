@@ -1,21 +1,28 @@
 # Next steps
 
-Handoff for the next session. Updated 2026-11-15.
+Handoff updated December 13, 2026. See the [README](../README.md) for setup, [guide](GUIDE.md) for workflows and [contract](CONTRACT.md) for interfaces.
 
-Start with `README.md` for setup and `docs/CONTRACT.md` for interfaces.
+## Release checks for v0.5.22
 
-## Status
+Checked the [December 12 code](https://github.com/skyam25/herdr-workspaces/commit/8bad3568b1dadc12188e40c641d81b687e680f4a) with the plugin version bump on Apple silicon, macOS and Node 26.15.0. See [test commands](../CLAUDE.md#commands) and [GitHub Actions](https://github.com/skyam25/herdr-workspaces/actions).
 
-| Part | State |
+| Suite | Local result |
 |---|---|
-| `hws` CLI | Built |
-| Herdr mods | Built and installed |
-| Claude plugin | Built, enabled for every session |
-| Surface | Built, pty checks pass |
+| CLI | 657 passed. The Linux-only Trash test was skipped on macOS. |
+| Claude plugin | 151 passed |
+| Mods | 593 passed. The sandbox blocked the Codex process lookup tests on the first run. |
+| Surface | 1,282 passed across 130 files. TypeScript passed. The sandboxed run was stopped after repeated CLI timeouts. |
 
-`CLAUDE.md` lists the test commands.
+The mod and Surface results are from reruns with access to local processes and sockets. This release check did not exercise a live Herdr window, the terminal driver or a multi-day session. The [December 12 review](HERDR-REVIEW.md) records the previous integration checks and remaining memory questions.
 
-## Proven in the real Herdr window
+## Priority manual checks
+
+- [ ] Open seven files in Viewer, return to the first, and verify its preview reloads and its tab state survives.
+- [ ] Start a review from Chat. Change the receiving session before pressing Done. Check that the surface keeps the work and offers standalone actions.
+- [ ] Keep Chat, Viewer and multiple tabs open for several days. If panels fail together, capture the first error and `herdr-app status` before opening a new tab.
+- [ ] Check drawing, typing and scrolling in a live Herdr window on Linux.
+
+## Earlier verification
 
 - A real Claude session knew its workspace from the plugin.
 - Done sent a sketch to that session, and Claude read it.
@@ -27,18 +34,18 @@ Start with `README.md` for setup and `docs/CONTRACT.md` for interfaces.
 
 | Topic | Decision |
 |---|---|
-| Starting work | The launcher offers New terminal, New workspace, Throwaway, Find throwaway, New board and New note |
-| Folders | Workspaces start in one parent folder. Nothing creates a folder per workspace |
+| Starting work | The launcher offers New terminal, New workspace, Throwaway, Find past work, New sketch and New note |
+| Folders | Agents start in the existing project folder. A separate home is optional. Otherwise workspace files use a dedicated directory under `.herdr-workspace/` |
 | Context rules | `CLAUDE.md` in the parent folder holds them. Claude Code already reads it |
 | Custom instructions | Each workspace has its own, and agents get them at session start |
-| Manifest | JSON that lives until the workspace closes. Artifacts outlive it |
-| Done | Delivers to the owning terminal with `hc send` and collapses the pane |
+| Manifest | Archiving a kept workspace preserves its manifest for Restore |
+| Done | Verifies the original agent, delivers with `hc send` and closes the window or pane on success |
 | Standalone | Shows Open terminal and Copy link in place of Done |
-| Throwaway | Asks Keep or Trash on close only if something was made. Closes itself after 24 idle hours and stays findable for 30 days |
-| Studio | Removed. New board and New note cover the need |
+| Throwaway | Asks Keep or Trash on close when there are files or artifacts. Eligible throwaways expire after 24 idle hours. Retired records last 30 days |
+| Studio | Removed. New sketch and New note cover the need |
 | Rendering | A surface shows in a pane through Pixel or in its own window, and Pop out and Pop in move it between the two. All surfaces open in windows by default and share one Herdr Surfaces app. Pop in returns to the owning tab. A native GPUI board was rejected as too costly |
 | Context lifecycle | Working context stays messy in the stream. A tidy pass the person triggers rewrites one current note and demotes the rest. `docs/CONTRACT.md` holds the Tidy section |
-| Places | `hws` speaks in roles (`current`, `artifacts`, `scratch`, `decisions`, `history`, `meetings`). Folder names belong to the user and live in the manifest `places` map |
+| Places | `hws` speaks in roles (`current`, `notes`, `artifacts`, `scratch`, `decisions`, `history`, `meetings`). Folder names belong to the user and live in the manifest `places` map |
 | Tidy | `hws tidy start` opens a Claude tab on a packet. The agent writes a proposal and opens it in a page. Done delivers feedback to the agent, which runs `hws tidy apply`. Only `hws` writes the note |
 | Freshness | Counted from the stream against `current.covers`, never from the clock. Only non-draft artifacts, commits and Done cards move the ring, because sessions and drafts are exploring |
 | Decisions and history | The note holds what is true now. `decisions.md` keeps each decision and what replaced it. Each pass saves the old note and adds to `updates.md` |
@@ -54,11 +61,11 @@ Start with `README.md` for setup and `docs/CONTRACT.md` for interfaces.
 | App copy | `surface/app` leads for the board, Write and Review inside Herdr |
 | Outputs | Read from `.feedback/outputs/<session>.json` through `hws`. The Agent Brief app is not needed |
 
-## Next steps, in order
+## Manual checks and engineering backlog
 
 ### 1. Test by hand
 
-Nothing below has been done with a real pointer or keyboard.
+Unchecked items still need confirmation. Historical measurements below are specific to the versions listed.
 
 - [x] Draw on a board and judge the lag. Pixel lagged, and a real window felt much better, so boards moved to a window.
 - [ ] Click the Done button.
@@ -69,10 +76,10 @@ Nothing below has been done with a real pointer or keyboard.
 - [ ] Press Open terminal and Copy link on a standalone surface.
 - [ ] Run Promote on a throwaway.
 - [ ] Reboot or kill a kept workspace's agents, then run `hws resume`.
-- [ ] Open Find throwaway, type a search, and reopen a row with the pointer and with Enter.
+- [ ] Open Find past work, type a search, and reopen a row with the pointer and with Enter.
 - [ ] Reopen a finished sketch from its Workspace panel row. Check its drawing and pins load, draw more, press Done, and check the old row folds under Superseded.
 
-Drawing lag decides whether Pixel stays. Herdr app reports itself as Ghostty, and nobody has measured whether it gets partial or full frames.
+Section 9 records the Pixel frame measurements. Sketches open in windows by default.
 
 ### 2. Turn it on
 
@@ -84,7 +91,7 @@ Drawing lag decides whether Pixel stays. Herdr app reports itself as Ghostty, an
 
 ### 3. Close the input gaps
 
-The audit found these from reading code.
+These earlier observations concern input in a Pixel pane. Recheck each against the current build before changing the host.
 
 | Gap | Smallest fix |
 |---|---|
@@ -96,11 +103,10 @@ The audit found these from reading code.
 | Native tooltips, menus and file dialogs have no window | Replace them with page DOM |
 | Draft reordering by drag fails offscreen | Keep the Alt+arrow path, or use pointer drags |
 
-### 4. Connect to the normal flow
+### 4. Check the transition from Agent Brief
 
-- [ ] Make `/sketch` and the band open a glued surface inside Herdr. They still open the old panel.
-- [x] Decide what the plugin's Brief pane does when the `hws-brief` mod is available. It steps back in a Herdr terminal, under Agent Brief panel in Decisions.
-- [x] Remove the leftover `Board` chip from the note footer. A surface in a pane hides it, and the Agent Brief panel keeps it.
+- [ ] Check projects for stale Agent Brief instructions with `hws migrate agent-brief`. Review the [migration guide](GUIDE.md#moving-off-agent-brief) before importing or removing anything.
+- [x] Move Outputs and Tasks into Herdr and hide the Board chip in the note footer in panes.
 
 ### 5. Reduce the cost per surface
 
@@ -110,7 +116,7 @@ The audit found these from reading code.
 ### 6. Tidy
 
 - [x] Take General, App and Deliverable out of the panel. They only change how a workspace is described to agents, and `hws set --kind` still changes them.
-- [ ] Make closing a workspace remove its folder under `~/.local/state/herdr-workspaces/workspaces/`. Closed workspaces leave one behind.
+- [ ] Check that removing an already archived workspace retains kept files. Archiving must preserve state for Restore.
 - [x] Add `install.sh`, `hws doctor`, CI and a release workflow.
 - [ ] Confirm that Pixel draws correctly in a real Herdr window on Linux. CI covers the install and tests but has no Herdr window.
 - [ ] Report to terminal-browser that its `ls` and `action` commands assume Ghostty inside Herdr app.
@@ -132,7 +138,7 @@ The audit found these from reading code.
 - [ ] Confirm a real Claude session fires that hook and honours a card's answer. Only fakes have run it.
 - [ ] Press Cmd+V on a real screenshot and confirm the tile appears. The clipboard reader is tested, the keypress is not.
 - [x] Make the attach button work on macOS.
-- [ ] Find Codex 0.167's session log. The app-server owns the file, so the chat shows "Can't find this conversation".
+- [ ] Verify the Codex log fallback in a live chat. When the app-server owns the log, only a unique session matching the folder and start time should be used.
 - [x] Show flipped agents in the sidebar's Agents list and tab status.
 - [x] Make `hws surface open` work for a flipped agent.
 - [ ] Revisit the iOS shell around a web client.
@@ -141,7 +147,7 @@ The audit found these from reading code.
 
 See the [December 12 review](HERDR-REVIEW.md) for Pixel 0.4.11, the browser measurements and the long-session memory fixes.
 
-Pixel streams frames through the terminal. Herdr shows a full-window board at 1-2 fps ([herdr-app #498](https://github.com/herdrdev/herdr-app/issues/498)). A web view draws directly, and mods cannot host one today.
+Pixel streams frames through the terminal. Early tests showed a full-window board at 1–2 fps ([herdr-app #498](https://github.com/herdrdev/herdr-app/issues/498)). A web view draws directly, and mods cannot host one today.
 
 - [x] Serve board surfaces over loopback behind `HWS_SURFACE_WEB=1`. `node scripts/verify-web.mjs` in `surface/app` checks WebKit and Chromium.
 - [ ] Ask on [#853](https://github.com/herdrdev/herdr-app/issues/853) whether the official browser mod can load a local app. This decides the host. #218 was closed as not planned on 2026-11-05.
@@ -152,7 +158,7 @@ Pixel streams frames through the terminal. Herdr shows a full-window board at 1-
 - [ ] Revisit a board inside the pane if Herdr ships a browser mod that can load a local app. Patching Herdr is ruled out.
 - [ ] Add the host address to the manifest through `hws`.
 
-Until then a pane's page holds still, through `surface/still.cjs`. Herdr takes image bytes inline only, so a change that repaints the whole pane resends all of it.
+The current host uses Pixel 0.4.11 with patched frames. `surface/still.cjs` suppresses idle animation. Whole-pane repaints still cost a full frame.
 
 Measured on 2026-12-04 in a separate Herdr 0.1.20 window of 1994 by 1211 points, with a page that draws its frame number as a barcode 30 times a second. `herdr-app shot` ran about 20 times a second, so 20 a second means the pane kept up with every shot.
 
@@ -188,14 +194,14 @@ Measured on 2026-12-04 in a separate Herdr 0.1.20 window of 1994 by 1211 points,
 - [ ] Drag a to-do between columns. Nothing has confirmed hover and release order during a real press.
 - [ ] Add, edit, send and archive a to-do in the dialog.
 - [ ] Press Done on a surface opened from a flipped agent.
-- [ ] Count flipped agents in the status bar, and make `agent.next` and `agent.prev` reach them.
+- [ ] Count flipped agents in the status bar, and verify that `agent.next` and `agent.prev` skip them while their sidebar rows focus Chat.
 
 ### 11. Test the context lifecycle by hand
 
-Built 2026-11-09 by six Opus workers against fakes. Nothing has run in the real window.
+Initial automated checks used fixtures on November 9.
 
 - [x] Open the workspace panel on this repo and read the header line. It should say "No current note yet" until a pass runs. `hws tidy status --line` said that on 2026-11-09, and the first pass wrote a proposal with a note, 17 cards to archive and one artifact superseded.
-- [ ] Press Open note. The note should open in its own window. The default place is `CURRENT.md`. Decide whether this file should become the current note instead, knowing a tidy pass rewrites the whole note.
+- [ ] Press Open note. The note should open in its own window. Check its path against `hws place current`. A tidy pass rewrites that entire file.
 - [ ] Press Tidy. A terminal should open below the panel, ask anything unclear, write a proposal and open it in a page. Press Done and check the note, the Trash and the archived cards.
 - [ ] Read the Not in the note yet rows after a commit and after a card moves to Done.
 - [ ] Create a workspace with Workspace files in set to a subfolder, then finish a note and a board and check they land in `notes/` and `artifacts/`.
@@ -203,7 +209,7 @@ Built 2026-11-09 by six Opus workers against fakes. Nothing has run in the real 
 - [ ] Press Workspace in the top bar, then right-click another workspace in the sidebar and press Open panel. The panel should open beside a terminal in each case.
 - [ ] Edit a Places row, clear one, and press Suggest from folder.
 - [ ] Open a throwaway, make a scratch file, close it, and check the Keep or Trash dialog lists the scratch folder.
-- [ ] Start a Claude session in a kept workspace and read the three session-start sentences.
+- [ ] Start a Claude session in a kept workspace and check the current note, later decisions and task availability in the session-start text.
 - [ ] Judge how Current lines wrap and where the cite chips sit in a narrow pane.
 - [ ] Decide whether the stage pill should change the stage.
 
@@ -221,14 +227,14 @@ Built 2026-11-09 by four Opus workers against fakes, then installed. The lead sa
 
 ### 13. Test the review loop by hand
 
-Built 2026-11-09 against fakes. Nothing has run in the real window.
+Initial automated checks used fixtures on November 9.
 
-- [ ] In a kept workspace, ask an agent in a Terminal pane to show an HTML page for review. `hws review FILE` should split the page beside it and add the file to Artifacts.
-- [ ] Flip the agent to Chat and ask again. The page should split beside the chat pane, with no new tab.
+- [ ] In a kept workspace, ask an agent in a Terminal pane to show an HTML page for review. `hws review FILE` should open a review window and track the file in Artifacts.
+- [ ] Flip the same agent to Chat and ask again. The existing window should come forward. Press Pop in to move it beside Chat, then verify a fresh review with `--in-pane` starts there.
 - [ ] Pin a comment and press Done. The pane should close, and the prompt's last line should ask for `hws review` again.
 - [ ] Let the agent change the page and reopen it. The earlier comment should be gone.
 - [ ] Open the Workspace panel. The page's row should show `1 feedback`, unfold the round, and read it in the panel.
-- [ ] Open a page from the panel with no agent in the space, comment, and press Copy link twice. The comment should clear after the first press, and the second should copy the same link.
+- [ ] Open a page from the panel with no agent in the space, comment, and press Copy link twice. Verify the first link, edit the review, then check the second link includes the updated work.
 - [ ] Confirm a parked agent keeps a `herdr.space` or `where` label. Without one, `hws` falls back to the tab the agent was recorded in.
 
 ### 14. Test moving a space by hand
@@ -257,14 +263,14 @@ Built 2026-11-09 by six Opus workers against fakes, after a review of the live w
 - [ ] Read the Agents list with agents in two spaces, and the tab names of unnamed Claude tabs.
 - [ ] Open the launcher and the `+` menu on a plain space. Neither should offer Orchestrate this space.
 - [ ] Open a standalone note and read the line under its title. It should name Open terminal and Copy link.
-- [ ] Close the panes that started before commit 015706a. They still show a terminal address as their title.
-- [ ] Section 14 expects a menu on a workspace's only space. That space no longer has a row, so decide whether the workspace row's menu should carry Rename and Close for it.
+- [ ] Check the header's copyable terminal address independently of the tab title.
+- [ ] Right-click the only space in a workspace and verify that it cannot be moved out, as in section 14.
 
 ### 16. Test pop out and pop in by hand
 
 Built 2026-11-12 by three Opus workers against fakes. The lead ran `hws surface pop` against a separate Herdr window. Nobody has pressed the buttons in the real one.
 
-- [ ] Ask an agent to review a page, press Pop out in the pane, and check the window opens with the same comments. Press Pop in and check the pane returns beside that agent.
+- [ ] Ask an agent to run `hws review FILE --in-pane`, press Pop out in the pane, and check the window opens with the same comments. Press Pop in and check the pane returns beside that agent.
 - [ ] Open a note from the `+` menu. It should open in a window. Type, press Pop in, and check the text is there in the pane.
 - [ ] Pop a page out from a flipped agent, then pop it in. The pane should split beside the chat pane.
 - [ ] End the owning terminal while its window is open, then press Pop in. The surface should open as a tab.
@@ -272,9 +278,9 @@ Built 2026-11-12 by three Opus workers against fakes. The lead ran `hws surface 
 - [ ] Read the pane header button with a note window and a page window open. It should say note or page, not sketch.
 - [ ] Narrow a pane below 460 px and check the bar keeps the Pop out icon, the mic and Done on one line.
 
-### 17. Test the Herdr 0.1.16 changes by hand
+### 17. Regression checklist from Herdr 0.1.16
 
-Built 2026-11-15 against fakes, after Herdr 0.1.16 and core 0.1.21. `hws-tabs`, `hws-agents` and `hws-spaces` now match Herdr 0.1.16's originals plus the changes in `mods/NOTICE.md`.
+Built 2026-11-15 against fakes, after Herdr 0.1.16 and core 0.1.21. `hws-tabs`, `hws-agents` and `hws-spaces` at the time matched Herdr 0.1.16's originals plus the changes in `mods/NOTICE.md`.
 
 - [ ] Flick the trackpad over the tab bar. It should move one tab per short swipe.
 - [ ] Open enough tabs to overflow the bar, then select the last. It should scroll into view.
@@ -287,5 +293,5 @@ Built 2026-11-15 against fakes, after Herdr 0.1.16 and core 0.1.21. `hws-tabs`, 
 - [ ] Decide on Cmd+A. Herdr 0.1.16 binds it to `terminal.select_all` by default, and a page surface in a pane runs inside a terminal, so the binding would take Cmd+A from the page's text fields. `keys.json` leaves it out for now.
 - [ ] Run `herdr-app check` on each mod and confirm no "runs for real" warning.
 - [ ] Open a workspace's Tasks space. Its Workspace board tab now shows in the tab bar like any tab.
-- [ ] Read the Agents list in priority order. Rows now read "space · title", as Herdr's own list does.
+- [ ] Read the Agents list in priority order. Check that the title comes first and the space is omitted when every agent is in one space.
 - [ ] After the next Herdr update, run `hws doctor`, then `node mods/sync-forks.mjs --merge`, and judge how much was left to resolve by hand.

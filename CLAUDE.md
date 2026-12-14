@@ -1,6 +1,6 @@
 # Herdr Workspaces
 
-Typed workspaces for the Herdr desktop app, with boards, notes and page review in panes glued to the terminal that opened them.
+Herdr Workspaces groups spaces, agent sessions, tasks and files in the Herdr desktop app. Viewer displays files in a tabbed pane. Sketches, notes, reviews and questions open in windows by default. Use `--in-pane` for a split.
 
 Read `docs/NEXT-STEPS.md` for current status and the task list. `docs/CONTRACT.md` is the specification for every command, path and manifest field. `docs/GUIDE.md` is the overview for people and for agent instructions. Update it when a command agents use, or an instruction source, changes.
 
@@ -9,8 +9,8 @@ Read `docs/NEXT-STEPS.md` for current status and the task list. `docs/CONTRACT.m
 | Path | Holds |
 |---|---|
 | `bin/hws`, `core/` | CLI that creates, tracks and closes workspaces. Node, ESM, no runtime dependencies |
-| `surface/` | Pixel host. `surface/app/` is an owned copy of Agent Brief's Electron app |
-| `mods/` | Herdr mods `hws-new`, `hws-panel`, `hws-brief`, `hws-pane` and `hws-chat*`, written in GPUI JavaScript. `mods/NOTICE.md` records the Shepherdr import and the forks of Herdr's own mods |
+| `surface/` | Shared macOS window host and Pixel pane host. `surface/app/` is an owned copy of Agent Brief's Electron app |
+| `mods/` | GPUI JavaScript mods for the launcher, workspace panel, Tasks, Outputs, Chat, Viewer and navigation. `mods/NOTICE.md` records the Shepherdr import and the forks of Herdr's own mods |
 | `plugin/` | Claude Code plugin with the session hook, skill and `/workspace` command |
 
 ## Commands
@@ -31,9 +31,9 @@ Read `docs/NEXT-STEPS.md` for current status and the task list. `docs/CONTRACT.m
 
 - Update `docs/CONTRACT.md` when an interface changes.
 - Only `hws` writes the manifest. Mods, the surface and the plugin call `hws`.
-- Never create a folder per workspace. Workspaces start in the existing parent folder.
-- Never guess a terminal. A surface with no live owner offers Open terminal and Copy link.
-- User work goes to the macOS Trash and is never deleted outright.
+- Start agents in the existing project folder. Resolve workspace files with `hws place ROLE`. A separate existing `--home` and place overrides can change the defaults.
+- Verify the original agent before delivery. A surface with no verified recipient offers Open terminal and Copy link. Both `hws review` and `hws ask` require an active agent.
+- User work goes to the desktop Trash and is never deleted outright.
 - No background jobs or notifications. Pruning runs inside `hws` commands. The Dock badge counts Waiting on you cards and is not a notification.
 - Mods never run `hws` or `hc` during `herdr-app check`. Guard with `checking()`.
 - Keep `hws.js` identical in `mods/hws-new` and `mods/hws-panel`. A test compares them.
@@ -55,8 +55,9 @@ Read `docs/NEXT-STEPS.md` for current status and the task list. `docs/CONTRACT.m
 - After a Herdr update, run `node mods/sync-forks.mjs --merge`. It merges Herdr's changes with `git merge-file`, moves the base and leaves conflict markers to resolve. Then run the mod tests, `herdr-app check` and the install.
 - `engines.herdr` in `package.json` is the oldest Herdr the mods load in. `install.sh`, `hws update` and `hws doctor` refuse an older one. A merge raises it to the merged version. Raise it by hand when a mod starts using an API from a newer Herdr.
 - Keep a fork's changes to what Herdr offers no other way to do. Put new features in our own mods. Drop a change once Herdr ships its own version of it.
-- Each fork still exists for one of three reasons.
+- The three forks cover these gaps in Herdr.
   - Agents flipped to Chat are parked, and `agents()` and tab status count only terminals with a pane. That needs `hws-tabs` and `hws-agents`.
+  - The tab bar includes Workspace, Tasks with its waiting count, and Outputs.
   - The Spaces list hides spaces that belong to a workspace.
   - Right-click on a local space opens our space menu.
 - Herdr hooks that would retire them: tab-bar buttons from mods (herdr-app #1045, #246), additions to shipped mods (#888), clone drift (#889), a `space_menu` root option, a spaces filter, and parked agents counted in `agents()`.

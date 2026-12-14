@@ -6,13 +6,13 @@ Shared interfaces for the four parts. Change this file only through the lead.
 
 | Term | Meaning |
 |---|---|
-| Workspace | One or more separate Herdr spaces with one manifest. Its spaces share instructions, a Board, Outputs and surfaces. Kinds are `general`, `app`, `deliverable`, `throwaway` |
+| Workspace | One or more separate Herdr spaces with one manifest. Its spaces share instructions, an optional Board, Outputs and surfaces. Kinds are `general`, `app`, `deliverable`, `throwaway` |
 | Kept kind | `general`, `app` or `deliverable`. A setting inside the workspace that tells agents what kind of work it is |
 | Normal terminal | A plain Herdr tab. No manifest |
 | Surface | A board, note, page or round of questions, shown in a Herdr pane through Pixel or in its own window. Pop out and Pop in move it between the two |
-| Glued surface | A surface opened by a terminal. Done returns to that terminal |
+| Glued surface | A surface tied to a verified agent. Done checks the original recipient before sending |
 | Standalone surface | A surface with no terminal. Offers Open terminal and Copy link, and its note source line and page comment line name those two buttons in place of Done |
-| Artifact | What a surface leaves behind after Done |
+| Artifact | A tracked file, link or bundle of work from a surface |
 | Tasks | What a person sees of a workspace's Board, its one kanban. The CLI and manifest say `board` and `todo` |
 | Sketch | What a person sees of a `board` surface |
 
@@ -22,13 +22,13 @@ Shared interfaces for the four parts. Change this file only through the lead.
 - A surface knows its workspace and its terminal, and never guesses either.
 - If the owning terminal has ended, Done acts like standalone.
 - Done writes the artifact. Successful delivery closes the window or pane. Standalone surfaces stay open for edits.
-- The manifest lives until its workspace closes. Kept artifacts outlive the manifest.
+- Closing a kept workspace archives its manifest. Restoring it brings back the saved spaces, tasks and artifacts.
 - Work stays while a window, a live owner terminal, Save or Keep holds it. See [Lifetime](#lifetime).
-- A closed throwaway leaves a retired record, unless the user chose Trash.
+- A closed throwaway with work or a transcript leaves a retired record unless the user chose Trash.
 - Only `hws` writes the manifest. Every other part calls `hws`.
 - No background jobs and no notifications. Pruning runs inside `hws` commands. The Dock badge is a count, not a notification, and the Workspaces section sets it.
 - Mods never run `hws` or `hc` during `herdr-app check`. `checking()` is true then, and `hws` would prune for real.
-- User work moves to the macOS Trash. It is never deleted outright.
+- User work moves to the desktop Trash. On Linux, `hws` falls back to `gio trash` when `/usr/bin/trash` is absent. A failed move reports an error and leaves the work in place.
 
 ## Paths
 
@@ -190,7 +190,7 @@ When `HC_SESSION` names a Herdr core other than `default` and `HWS_HOME` is not 
 
 | Command | Result |
 |---|---|
-| `hws doctor [--record]` | Checks Node, `herdr-app`, `hc`, the `~/.local/bin/hws` link, installed mods and layout against this checkout, the layout the window shows, Pixel, the surface build and the Claude plugin, and counts the commits on GitHub's `main` that the checkout lacks. `Herdr app` fails when `herdr-app --version` is older than `engines.herdr` in the checkout's `package.json`. It compares the install version with the recorded one, and each fork's saved Herdr original with the one Herdr ships now. A fork that differs gets a note by version. A newer Herdr suggests `sync-forks.mjs --merge`, an older Herdr suggests updating Herdr, and the same version suggests restarting Herdr. `Agent Brief` names any of its plugin enabled or installed, its `~/.local/bin/agent-brief` link and its app, and suggests `hws migrate agent-brief`. Being behind, a stale install, a fork that differs, Agent Brief left installed, or a window on another layout prints a `note` and never fails. `--record` writes the install version once every other check passes, or removes it when tracked files have uncommitted changes. Only `install.sh` passes `--record`, after a run that skipped and failed nothing. No answer from GitHub skips that check. Prints `{ok,checks:[{name,ok,detail,fix}]}` and exits 1 when any check fails A `Claude transcripts` note says when Claude Code's `cleanupPeriodDays` in `<claude home>/settings.json` is unset or under 365, because recall and the tidy pass read transcripts that Claude Code deletes after that many days, 30 by default |
+| `hws doctor [--record]` | Checks Node, `herdr-app`, `hc`, the `~/.local/bin/hws` link, installed mods and layout against this checkout, the layout the window shows, Pixel, the surface build and the Claude plugin, and counts the commits on GitHub's `main` that the checkout lacks. `Herdr app` fails when `herdr-app --version` is older than `engines.herdr` in the checkout's `package.json`. It compares the install version with the recorded one, and each fork's saved Herdr original with the one Herdr ships now. A fork that differs gets a note by version. A newer Herdr suggests `sync-forks.mjs --merge`, an older Herdr suggests updating Herdr, and the same version suggests restarting Herdr. `Agent Brief` names any of its plugin enabled or installed, its `~/.local/bin/agent-brief` link and its app, and suggests `hws migrate agent-brief`. Being behind, a stale install, a fork that differs, Agent Brief left installed, or a window on another layout prints a `note` and never fails. `--record` writes the install version once every other check passes, or removes it when tracked files have uncommitted changes. Only `install.sh` passes `--record`, after a run that skipped and failed nothing. No answer from GitHub skips that check. Prints `{ok,checks:[{name,ok,detail,fix}]}` and exits 1 when any check fails. A `Claude transcripts` note says when Claude Code's `cleanupPeriodDays` in `<claude home>/settings.json` is unset or under 365, because recall and the tidy pass read transcripts that Claude Code deletes after that many days, 30 by default |
 | `hws update` | Pulls `main` with `--ff-only`, then runs `install.sh --force` with its output on stderr when the checkout's install version differs from `<state root>/install-version` or that file is missing. Prints `{updated,from,commit,installed}`, or `{updated:false,commit}` when the pull found nothing and the install is current. Fails with no change on another branch or with uncommitted changes to tracked files. When `herdr-app` is older than the pulled checkout's `engines.herdr`, it keeps the pull, installs nothing and fails, so the installed mods keep loading until Herdr is updated. A failed install records nothing, so the next `hws update` installs again |
 | `hws migrate agent-brief [--import] [--apply] [--scan DIR]...` | Reports what the retired Agent Brief app and plugin left on this Mac, whether Herdr Workspaces is ready, and stale instructions with their replacements. Changes nothing without a flag. `--import` files old boards and drafts as Unfiled artifacts. `--apply` uninstalls the plugin and moves the rest to the Trash. Prints `{agentBrief,herdrWorkspaces,instructions,imported,skipped,actions,guide}`. See [Moving off Agent Brief](#moving-off-agent-brief) |
 | `hws new terminal [--folder F]` | Opens a normal tab. No manifest |
@@ -270,7 +270,7 @@ When `HC_SESSION` names a Herdr core other than `default` and `HWS_HOME` is not 
 
 1. The host writes a bundle folder with `prompt.md` and any `images/`.
 2. It calls `hws surface done --id S --bundle DIR`.
-3. `hws` moves the bundle under the workspace's `artifacts` place and rewrites paths inside `prompt.md` to the new location. A bundle from an unsaved surface is a round-trip and lands under the state root in a kept workspace. See [Lifetime](#lifetime).
+3. `hws` moves the bundle and rewrites paths inside `prompt.md`. In a kept workspace, a saved note goes to `notes` and other saved bundles go to `artifacts`. Unsaved deliveries are round-trips under the state root. See [Lifetime](#lifetime).
 4. Before sending, `hws` checks that the original agent tool and foreground PID still match, including the registered session for Claude when known. If it cannot verify the recipient, it keeps the work and offers standalone actions. For a verified owner, `hws` runs `hc send T "<prompt.md text>"`. On success it drops the surface record and returns focus to the terminal or its chat. The pane or window closes.
 5. For standalone, or a terminal that ended, `hws` records the artifact and prints `{"standalone":true,"artifact":"...","link":"@..."}`. The host then shows Open terminal and Copy link. The pane or window keeps its record, so a later edit can file another bundle. If delivery fails or the terminal has ended, the record drops its terminal so a later Copy link cannot retry delivery.
 
@@ -367,7 +367,7 @@ A file opens as the same surface each time, so this is what keeps delivered comm
 
 ## Lifetime
 
-Work stays while something holds it. Unheld work sits in Recently closed, then goes to the macOS Trash after `recentDays` days. `recentDays` is a positive number in `settings.json`, default 7.
+Work stays while something holds it. Unheld work sits in Recently closed, then goes to the desktop Trash after `recentDays` days. `recentDays` is a positive number in `settings.json`, default 7.
 
 | Holder | Holds |
 |---|---|
@@ -688,7 +688,7 @@ Then, for each part not skipped:
 
 1. `current` saves the old note to the `history` place, then writes the new one to the `current` place through a temporary file and a rename, with a final newline.
 2. `decisions` appends each entry to the log and marks what it replaces.
-3. `demote` sends `trash` demotions to the macOS Trash. A `history` demotion moves to `<history place>/<name>`, or to the Trash when `history` is unset. A taken name gains `-2`, `-3` and so on before the extension. The history folder is created when needed.
+3. `demote` sends `trash` demotions to the desktop Trash. A `history` demotion moves to `<history place>/<name>`, or to the Trash when `history` is unset. A taken name gains `-2`, `-3` and so on before the extension. The history folder is created when needed.
 4. `cards` archives each card through the task list's own locked write. The person accepted the proposal, so cards marked as theirs archive too.
 5. `artifacts` sets each `status`, and `supersedes` when the proposal gives it.
 
@@ -819,7 +819,7 @@ The first page to load opens the surface's file with `POST /open`. The host's st
 
 ## In a pane
 
-Herdr resends a pane's whole image for each change to the page, so a surface in a pane holds still until the person acts. `surface/still.cjs` holds the rules, and a surface in its own window or a web view has none of them.
+Pixel sends changed regions and reuses scrolled content. Repainting the whole page still requires a full frame, so a pane suppresses idle animation. `surface/still.cjs` holds the rules, and a surface in its own window or a web view has none of them.
 
 | Rule | Applies to |
 |---|---|
@@ -1079,7 +1079,7 @@ The `spaces` block runs `hws-spaces`, a copy of Herdr's `spaces`.
 
 ## Command palette
 
-Each mod's `mod.json` adds its own entries to Herdr's command palette, in the group Workspaces.
+The mods declare palette entries in `mod.json`. Search by title to find Viewer or browse the Workspaces group for the other commands.
 
 | Entry | Mod | Command |
 |---|---|---|
@@ -1087,6 +1087,7 @@ Each mod's `mod.json` adds its own entries to Herdr's command palette, in the gr
 | Show or hide the workspace panel | `hws-panel` | `mod.open {name: "hws-panel"}` |
 | Show or hide Outputs | `hws-brief` | `mod.open {name: "hws-brief"}` |
 | Flip the agent between chat and terminal | `hws-pane` | `hws-pane.toggle` |
+| Open file in Viewer | `hws-view` | `tab.new {mod: "hws-view", props: {pick: true}}` |
 
 ## Hidden window
 
@@ -1163,9 +1164,9 @@ Each region of the `hws` layout has one job.
 | Board | Plan and dispatch work | Full-width kanban, `hws-work` with `{"view":"tasks"}`. One Board space per workspace. A plain space has none |
 | Right panel | See what the work produced | Files, Changes, Outputs |
 | Workspace panel | Read and keep the workspace's context | `hws-panel`, a pane beside the terminal. The top bar's Workspace button, the sidebar row's panel icon and `mod.open:hws-panel` toggle it. The sidebar row's right-click menu opens it |
-| Viewer pane & link handler | View images, HTML, Markdown, PDFs, Office docs and code in Herdr | `hws-view`, opened by Cmd-clicking matching file paths in any terminal (`link_handlers` on `hws.json`), by `hws view FILE...`, by clicking non-page files in Outputs, or via Command Palette (`Open file in Viewer`). HTML opens in the interactive page review surface; other files open as tabs in one reusable pane per tab |
+| Viewer pane & link handler | View images, HTML, Markdown, PDFs, Office docs and code in Herdr | `hws-view`, opened by Cmd-clicking matching file paths in any terminal (`link_handlers` in `mods/hws-view/mod.json`), by `hws view FILE...`, by clicking non-page files in Outputs, or via Command Palette (`Open file in Viewer`). HTML opens in the interactive page review surface; other files open as tabs in one reusable pane per tab |
 
-Viewer remembers the terminal that most recently opened each file. Review uses that terminal only while it is available in the same tab, including in Chat. Files opened with the picker and files whose owners have left the tab open standalone reviews.
+Viewer keeps up to six loaded previews per pane. Other tabs stay listed and reload from disk when selected. Viewer remembers the terminal that most recently opened each file. Review uses that terminal only while it is available in the same tab, including in Chat. Files opened with the picker and files whose owners have left the tab open standalone reviews.
 
 For Chat, `hws view` uses the `herdr.tab` label or the agent's recorded tab. If the specified terminal or its tab cannot be located, the command fails. A CLI request for an existing Viewer names both its tab and pane so a replacement pane ignores the old request.
 

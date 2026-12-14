@@ -1,11 +1,11 @@
 # Herdr Workspaces guide
 
-What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move off Agent Brief. `docs/CONTRACT.md` holds the exact rules for every command and field.
+What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move off Agent Brief. See [installation](../README.md#install) and the [command reference](CONTRACT.md#cli-hws).
 
 ## What it is
 
-- Typed workspaces for the Herdr desktop app. A workspace groups one or more Herdr spaces, a folder, a task list and the work that comes out of it.
-- Surfaces glued to the terminal that opened them. Sketches, notes, review pages and questions open in separate windows grouped under one Herdr Surfaces icon. Pop in returns a surface to its agent’s tab beside the terminal or chat. Done sends the result to that agent.
+- Typed workspaces for the Herdr desktop app. A workspace groups one or more Herdr spaces, a folder, an optional task list and the work that comes out of it.
+- Sketches, notes, review pages and questions open in separate windows. On macOS they share one Herdr Surfaces icon. Pop in returns a surface to its agent’s tab beside the terminal or chat. Done sends the result to that agent.
 - One place for an agent's output. Notes, sketches, reviews and registered files land in named places and show in the Workspace panel.
 - A current note per workspace, kept fresh by a tidy pass the person starts.
 
@@ -14,7 +14,7 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 | Piece | Lives in | Does |
 |---|---|---|
 | `hws` | `bin/hws`, `core/` | The only writer of workspace manifests. Every mod, surface and hook calls it |
-| Mods | `mods/`, installed into Herdr | Workspaces sidebar, Workspace panel, Tasks, Outputs, pane header, New menu |
+| Mods | `mods/`, installed into Herdr | Workspaces sidebar, Workspace panel, Tasks, Outputs, Chat, Viewer, pane header and New menu |
 | Surface app | `surface/app` | Draws sketches, notes, review pages, outlines and questions, in a pane through Pixel or in its own window |
 | Claude plugin | `plugin/` | Session-start text, write hooks, skills and `/workspace` |
 
@@ -25,9 +25,20 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 | Sidebar, Workspaces | Each workspace, its spaces and open windows, plus Unfiled work |
 | Workspace panel | Current note, what the note doesn't cover yet, artifacts, agents, open surfaces, where files go. An artifact's `···` menu marks it superseded or stops tracking it, and an ended session's `×` removes it from the workspace |
 | Right panel, Outputs | Each agent's declared deliverables, then touched documents, with Review, Open as note and Copy path |
-| Right panel, Tasks | The workspace's cards, owners and orchestrator |
+| Tasks | A full-width board in its own space. Choose **Add tasks** to create one. The badge counts cards waiting on you |
+| Viewer | One pane per Herdr tab with separate file tabs for images, Markdown, PDFs, Office documents and code |
 | Pane header | The terminal's address, such as `t94`, which a click copies. Chat or Terminal for an agent, and Resume or Show for its windows |
 | Surfaces | Sketch, note, review page, outline, questions. Done delivers, Pop out and Pop in move them, and Save keeps one from expiring |
+
+## Where work goes
+
+The launcher asks for **Claude runs in**, the existing folder where shells start. **Workspace files in** is optional. If you choose a different existing folder, the workspace uses `CURRENT.md`, `notes/`, `artifacts/`, `scratch/`, `decisions/` and `history/` there by default. Otherwise each workspace gets its own directory under `.herdr-workspace/` in the project. Changing the folder later leaves existing files where they are.
+
+Run `hws place notes` or `hws place artifacts` from a workspace terminal to find the actual paths. The Workspace panel's **Places** section lets you override individual paths.
+
+- **Save** a sketch, note or review to keep its work. **Keep** retains an individual delivery after Done. For Unfiled work, select a workspace when prompted.
+- A temporary delivery stays while its owner terminal is live. For an unsaved draft, the window or pane must also close before the countdown starts. The first eligible prune starts a seven-day clock by default. A later prune moves expired work to the Trash. The [lifetime rules](CONTRACT.md#lifetime) cover exceptions and the `recentDays` setting.
+- **Archive** keeps a workspace's tasks, artifacts and session records. Use **Archived** in the sidebar or **Find past work…** in the launcher to restore it. [Throwaways](CONTRACT.md#temporary-throwaways) use a separate scratch folder and expiry schedule.
 
 ## What an agent gets
 
@@ -42,20 +53,22 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 | `hws surface cli` help | When the agent asks | Verb usage, written as `hws surface cli` lines |
 | Project `CLAUDE.md` | Every session in that project | The project's own rules |
 
-### Commands agents use
+### Viewing files and collecting feedback
 
 Sketches, notes, reviews and questions open in their own windows by default. Use `--in-pane` with `hws surface open`, `hws review`, `hws ask` or HTML via `hws view` to start beside the terminal. Opening the same file for the same agent brings its existing surface forward. A different agent gets a warning and the original recipient keeps the review.
 
-Markdown opens in Viewer from both Outputs and terminal links. Choose **Review** for feedback or **Open as note** from the Outputs menu for editing. **Switch to Review** and **Switch to Note** save pending edits and keep the same draft. In a narrow review, use **Comments** to open the side panel. Pinning a comment opens it automatically.
+Use `hws view FILE...` from a Herdr shell to read files. HTML opens an interactive review unless you pass `--raw`. Markdown opens in Viewer from both Outputs and terminal links. Choose **Review** for feedback or **Open as note** from the Outputs menu for editing. **Switch to Review** and **Switch to Note** save pending edits and keep the same draft. In a narrow review, use **Comments** to open the side panel. Pinning a comment opens it automatically.
 
 Viewer remembers zoom, pan and Markdown mode for each tab. Use the arrow keys to switch, X to close a tab and Escape to close Viewer. A code link with a line number selects the line.
 
-Done shows the receiving terminal. If the original agent has exited or changed sessions, the work stays available through **Copy link** and **Open terminal**. If that terminal has left the tab or you selected the file with the picker, a new review opens standalone. You can keep editing after copying a link and copy a new link for the updated work.
+An agent runs `hws review` or `hws ask` from its own Herdr terminal. Both commands require a verified agent. Done shows the receiving terminal. If the original agent has exited or changed sessions, the work stays available through **Copy link** and **Open terminal**. If that terminal has left the tab or you selected the file with the picker, a new review opens standalone. You can keep editing after copying a link and copy a new link for the updated work.
+
+### Commands agents use
 
 | Need | Command |
 |---|---|
 | Show a page or document for comments | `hws review FILE` |
-| Show images, HTML, Markdown, PDFs or docs inside Herdr | `hws view FILE...` (or Cmd-click any file path in a terminal) |
+| Show images, HTML, Markdown, PDFs or docs inside Herdr | `hws view FILE...` (or Cmd-click a supported file path in a terminal) |
 | Let the person read or edit Markdown | `hws surface open --type note --file F --terminal $HC_TERMINAL_ID`. The file must exist |
 | Paste-ready text, such as a message or email | Write a Markdown file, then open it as a note |
 | Ask a round of questions | `hws ask --file Q.json` |
@@ -74,7 +87,7 @@ Done shows the receiving terminal. If the original agent has exited or changed s
 | Stop tracking work, or a session, when the person asks | `hws artifact untrack A`, `hws agent remove --session S` |
 | Reach a terminal the person names, such as `t7` | `hc read T`, `hc send T "text"`, `--terminal T`. `hc ls` lists them |
 
-After opening any surface, the agent ends its turn. The person's answer arrives as the next prompt.
+After opening a review or question round, check the command's result. End the turn when the surface is ready for feedback. The answer arrives as the next prompt. If the command reports a recipient conflict, explain it to the person. The other session still owns that surface.
 
 ## Moving off Agent Brief
 
@@ -130,4 +143,4 @@ hws migrate agent-brief --apply    # uninstall and move the rest to the Trash
 - Codex agents get no session-start text or skills, because both come from the Claude plugin. A Codex agent learns `hws` only from card prompts and delivered prompts.
 - Surfaces need a Herdr terminal. A Claude session in another terminal gets none of this.
 - Recall and tidy read Claude Code's transcripts, which Claude Code deletes after `cleanupPeriodDays`, 30 by default. `hws doctor` notes a short period.
-- Nothing above has been tried with a real pointer yet. `docs/NEXT-STEPS.md` lists the hand checks.
+- See [open manual checks](NEXT-STEPS.md) and [the long-session review](HERDR-REVIEW.md) for live-window coverage and remaining gaps.

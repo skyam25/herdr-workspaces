@@ -1,10 +1,10 @@
 # Development
 
-How the app is built, tested and packaged. For what it does, see the [project README](../../README.md).
+For the Herdr integration, see the [surface build and tests](../README.md) and [project README](../../../README.md). The editor comes from Agent Brief. Sections on standalone installation, initiatives, packaging and automatic updates describe that app. Herdr has its own [Claude plugin](../../../plugin/) and [delivery contract](../../../docs/CONTRACT.md#delivery-on-done).
 
 ## Shared contracts
 
-`src/protocol.ts`, `src/shared/items.ts` and `src/shared/output-file.ts` are canonical. `pnpm sync:plugin` generates tracked copies under the plugin's `hooks/` so the plugin remains standalone. Build syncs them; compile and `test/plugin-contracts.test.ts` reject stale copies. Edit the canonical files, then sync. Both output readers use the same trimming, invalid-record and first-record deduplication policy.
+`src/protocol.ts`, `src/shared/items.ts` and `src/shared/output-file.ts` define the app's formats. Herdr reads output records through [the CLI](../../../docs/CONTRACT.md#declaring-an-output). This checkout builds the editor and its CLI directly with `pnpm build`. The upstream plugin sync step is absent here.
 
 `src/shared/ipc.ts` owns the explicit invoke, send and event allowlists. Main handlers use `mainIpc()` to check arguments/results against `CompanionApi`; preload derives its exposed methods from those allowlists. Existing channel strings and legacy event normalization remain stable. Event subscriptions return cleanup functions, with older host adapters permitted to return void.
 
@@ -249,7 +249,7 @@ On a fresh checkout or worktree, run `pnpm setup:worktree`. Electron's own insta
 - Playwright retries a failed spec once. Specs that launch the app can time out when several suites share the machine. A retry that passes shows as flaky in the report.
 - In off-screen mode, CDP pen input stops creating strokes after the panel has been hidden and shown again. This comes from the test window (`showInactive`, not focusable), not from the app, so tests that hide the panel change the scene directly afterwards.
 
-## Packaging
+## Standalone Agent Brief packaging
 
 `pnpm dist` uses `electron-builder.yml`. The app bundles `out/`, the tray icons, the CLI (`Resources/bin/agent-brief`, plus a `companion` alias) and the Claude Code plugin (`Resources/plugin/`). It also bundles the dictation helper (`Resources/bin/agent-brief-dictate`), which `pnpm build` compiles with `swiftc`. It does not bundle ffmpeg or yap, which it finds at runtime. Only `pnpm install:local` touches /Applications.
 
@@ -261,14 +261,19 @@ On a fresh checkout or worktree, run `pnpm setup:worktree`. Electron's own insta
 - `pnpm dist` signs with the Developer ID cert and the hardened runtime. `build/entitlements.mac.plist` grants JIT, the mic and Apple Events.
 - `pnpm dist:notarize` also notarizes, using the `companion-notary` keychain profile from `xcrun notarytool store-credentials`.
 
-## Releases and updates
+## Herdr Workspaces releases and updates
+
+The [Surface prebuilt workflow](../../../.github/workflows/release.yml) runs on pushes to `main` that change `surface/app` or the workflow itself. It builds on macOS, packages `out/` and `bin/`, and uploads `surface-<tree>.tar.gz` and its SHA-256 checksum to the `surface-prebuilt` prerelease. Get the tree ID with `git rev-parse HEAD:surface/app` from the repository root.
+
+The [installer](../../../install.sh) verifies the checksum before unpacking the archive. Local edits in this directory, a missing archive or a failed verification trigger a local build when the installer needs the app. Existing users run `hws update`.
+
+The numbered Herdr Workspaces release uses the [workspace plugin version](../../../plugin/.claude-plugin/plugin.json). The version in this directory's `package.json` belongs to the standalone app.
+
+## Standalone Agent Brief updates
+
+The following describes the upstream signed app distribution. Its `pnpm release` script is outside the Herdr Workspaces release process.
 
 Installed copies update themselves from GitHub releases with electron-updater. They check 10 s after launch and every 6 hours, download a newer build in the background, and install it when the app quits. Check for Updates in Settings and the menus checks and downloads in one step. When the build is ready, a dialog offers Restart Now or Later. Later leaves the update to install on quit. A background download offers Update When Downloaded, which asks the same way, and a finished one offers Restart to Update. Development and test runs never update.
-
-To release:
-
-1. Bump `version` in `package.json`, commit and push `main`.
-2. Run `pnpm release`, or `pnpm release --notes-file notes.md`.
 
 Before building, the script refuses a dirty tree (untracked files included), an unpushed HEAD, an existing tag, a `mod/agent-brief` change since the last tag without a plugin version bump, and a broken Electron binary. Agent worktrees under `.claude/worktrees/` are gitignored, so they don't count as dirty. It builds, notarizes and verifies the app. It then creates the `v<version>` release with three files: `Agent-Brief-<version>-arm64.zip`, its `.blockmap`, and `latest-mac.yml`, which is the file installed copies read. A release without `latest-mac.yml` is invisible to the updater, so the script reads the release back with `gh release view` and fails if any of the three is missing.
 
