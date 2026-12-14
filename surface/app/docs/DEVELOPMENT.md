@@ -1,6 +1,6 @@
 # Development
 
-For the Herdr integration, see the [surface build and tests](../README.md) and [project README](../../../README.md). The editor comes from Agent Brief. Sections on standalone installation, initiatives, packaging and automatic updates describe that app. Herdr has its own [Claude plugin](../../../plugin/) and [delivery contract](../../../docs/CONTRACT.md#delivery-on-done).
+For the Herdr integration, see the [surface build and tests](../README.md) and [project README](../../../README.md). The editor comes from Agent Brief. The inherited editor still includes features for development and testing, such as initiatives. Herdr builds the editor without packaging a standalone Agent Brief app. Herdr has its own [Claude plugin](../../../plugin/) and [delivery contract](../../../docs/CONTRACT.md#delivery-on-done).
 
 ## Shared contracts
 
@@ -28,16 +28,11 @@ Initiative editors retain the revision they started from. A pushed update does n
 | `pnpm test` | Vitest unit suites (board, main, server, voice, web, cli) |
 | `pnpm test:e2e` | Builds, then runs Playwright `_electron` tests in `e2e/` |
 | `pnpm compile` | Type check |
-| `pnpm dist` | Builds `dist/mac-arm64/Agent Brief.app`, signed with the Developer ID cert |
-| `pnpm dist:notarize` | The same, notarized and stapled |
-| `pnpm install:local` | `dist:notarize`, then replaces `/Applications/Agent Brief.app` and relaunches it. `--no-build` installs the existing `dist/` |
 | `pnpm setup:worktree` | `pnpm install`, a working Electron binary, and `pnpm build` |
 
 On a fresh checkout or worktree, run `pnpm setup:worktree`. Electron's own install check reads only `dist/version`, so it misses a skipped download or a truncated framework. `scripts/electron.mjs` runs the binary and reinstalls it when that fails. The CLI unit tests need the built `bin/agent-brief.mjs`.
 
 `pnpm-workspace.yaml` overrides Excalidraw's pinned Sass and Radix Tabs dependencies. Current Sass removes the old chokidar/braces chain; current Radix Tabs declares React 19 support. Keep these overrides until an Excalidraw release updates its pins.
-
-`pnpm install:local` quits the running app, moves the old bundle to the Trash, then copies the new one in. Copying over the old bundle merges stale files and breaks the code seal.
 
 ## Paths
 
@@ -249,42 +244,10 @@ On a fresh checkout or worktree, run `pnpm setup:worktree`. Electron's own insta
 - Playwright retries a failed spec once. Specs that launch the app can time out when several suites share the machine. A retry that passes shows as flaky in the report.
 - In off-screen mode, CDP pen input stops creating strokes after the panel has been hidden and shown again. This comes from the test window (`showInactive`, not focusable), not from the app, so tests that hide the panel change the scene directly afterwards.
 
-## Standalone Agent Brief packaging
-
-`pnpm dist` uses `electron-builder.yml`. The app bundles `out/`, the tray icons, the CLI (`Resources/bin/agent-brief`, plus a `companion` alias) and the Claude Code plugin (`Resources/plugin/`). It also bundles the dictation helper (`Resources/bin/agent-brief-dictate`), which `pnpm build` compiles with `swiftc`. It does not bundle ffmpeg or yap, which it finds at runtime. Only `pnpm install:local` touches /Applications.
-
-- `bin/agent-brief` is a shell wrapper. Inside the bundle it runs `agent-brief.mjs` with the app's Electron as Node (`ELECTRON_RUN_AS_NODE=1`). In a checkout it uses `node`.
-- Install Command Line Tool… links `~/.local/bin/agent-brief` to that wrapper.
-- `Resources/plugin/` is a marketplace laid out like the repo: `.claude-plugin/marketplace.json` and `mod/agent-brief/` without `tests/` or the generated `.claude-plugin/types/`.
-- Install Claude Code Plugin… runs `claude plugin marketplace add <Resources/plugin>`, then `claude plugin install agent-brief@agent-brief` if it is not installed. In a checkout it adds the repo root instead.
-- Both installs refuse while macOS runs the app from a translocated copy, before the user moves it into Applications.
-- `pnpm dist` signs with the Developer ID cert and the hardened runtime. `build/entitlements.mac.plist` grants JIT, the mic and Apple Events.
-- `pnpm dist:notarize` also notarizes, using the `companion-notary` keychain profile from `xcrun notarytool store-credentials`.
-
 ## Herdr Workspaces releases and updates
 
 The [Surface prebuilt workflow](../../../.github/workflows/release.yml) runs on pushes to `main` that change `surface/app` or the workflow itself. It builds on macOS, packages `out/` and `bin/`, and uploads `surface-<tree>.tar.gz` and its SHA-256 checksum to the `surface-prebuilt` prerelease. Get the tree ID with `git rev-parse HEAD:surface/app` from the repository root.
 
 The [installer](../../../install.sh) verifies the checksum before unpacking the archive. Local edits in this directory, a missing archive or a failed verification trigger a local build when the installer needs the app. Existing users run `hws update`.
 
-The numbered Herdr Workspaces release uses the [workspace plugin version](../../../plugin/.claude-plugin/plugin.json). The version in this directory's `package.json` belongs to the standalone app.
-
-## Standalone Agent Brief updates
-
-The following describes the upstream signed app distribution. Its `pnpm release` script is outside the Herdr Workspaces release process.
-
-Installed copies update themselves from GitHub releases with electron-updater. They check 10 s after launch and every 6 hours, download a newer build in the background, and install it when the app quits. Check for Updates in Settings and the menus checks and downloads in one step. When the build is ready, a dialog offers Restart Now or Later. Later leaves the update to install on quit. A background download offers Update When Downloaded, which asks the same way, and a finished one offers Restart to Update. Development and test runs never update.
-
-Before building, the script refuses a dirty tree (untracked files included), an unpushed HEAD, an existing tag, a `mod/agent-brief` change since the last tag without a plugin version bump, and a broken Electron binary. Agent worktrees under `.claude/worktrees/` are gitignored, so they don't count as dirty. It builds, notarizes and verifies the app. It then creates the `v<version>` release with three files: `Agent-Brief-<version>-arm64.zip`, its `.blockmap`, and `latest-mac.yml`, which is the file installed copies read. A release without `latest-mac.yml` is invisible to the updater, so the script reads the release back with `gh release view` and fails if any of the three is missing.
-
-### The CLI and the plugin follow the app
-
-- The CLI link and the plugin registration both point into the bundle. An update replaces the bundle in place, so both pick up the new version with no extra step.
-- Claude Code reads a directory marketplace's plugin in place, not from its cache. New sessions load the new plugin. Open sessions keep the old hooks until `/reload-plugins` or a restart.
-- `claude plugin marketplace add` under the existing name `agent-brief` re-points the registration and keeps the installed plugin and its options. `claude plugin marketplace remove` deletes the options, so the app never removes.
-- 15 s after a packaged launch, the app repairs both if the app moved. It re-points the CLI link when its target is gone. It re-points the plugin when it is registered from an app bundle that no longer exists. Checkouts, GitHub sources and copies that still exist stay as they are.
-- `COMPANION_TEST_CLAUDE` names a stand-in `claude` for test runs.
-
-Update and install dialogs open as sheets on the panel, which shows first (`dialogParent` in `index.ts`). A dialog with no window can open behind the frontmost app when macOS refuses the focus request.
-
-`COMPANION_UPDATE_URL=<url>` points a packaged build at a folder served over HTTP that holds those files. It also turns updates on in test mode, which is how an update is tried locally before a release.
+The numbered Herdr Workspaces release uses the [workspace plugin version](../../../plugin/.claude-plugin/plugin.json).
