@@ -98,6 +98,7 @@ BEGIN { pos = base; first = base; msgs = 0 }
     if (index(line, "Async agent launched") || index(line, "running in background")) ids = ids " ASYNC"
     # A shell or watcher left running in the background (or moved there mid-run): its task id.
     if (match(line, /"(backgroundTaskId|taskId)":"[^"]+"/)) { m = substr(line, RSTART, RLENGTH); sub(/^"[A-Za-z]*":"/, "", m); sub(/"$/, "", m); ids = ids " TASK=" m }
+    if (index(line, "\"is_error\":true") || line ~ /[Ee]xit(ed with)? (code|status):? -?[1-9]|[Tt]ool (call )?(failed|denied|rejected|aborted)/) ids = ids " FAILED"
     print off "\tR\t" ids
     # An answer to a question, or words that declined a request: read whole (answers()).
     if (claude && length(line) <= 262144 && ((index(line, "\"answers\":{") && index(line, "\"questions\":[")) || index(line, "wrote in the chat instead: "))) print off "\tJ\t" line
@@ -855,7 +856,8 @@ export class Conversation {
         const async = ids.includes("ASYNC");
         const task = ids.find((x) => x.startsWith("TASK="))?.slice(5);
         for (const id of ids) {
-          if (id === "ASYNC" || id.startsWith("TASK=")) continue;
+          if (id === "ASYNC" || id === "FAILED" || id.startsWith("TASK=")) continue;
+          if (ids.includes("FAILED") && this.calls.has(id)) this.calls.get(id).failed = true;
           if (task) this.backgrounded(id, task);
           // A background call answered without a task id never started (cancelled, denied, failed): no job.
           else this.bg = this.bg.filter((j) => j.id !== id || j.task);
@@ -942,7 +944,8 @@ export class Conversation {
           const prev = this.replies.get(id);
           if (prev && this.items[this.items.length - 1] === prev) prev.text += "\n\n" + said;
           else {
-            const item = { kind: "agent", id: `a${off}`, text: said, at: time(l.timestamp) };
+            const phase = m.stop_reason === "tool_use" ? "commentary" : m.stop_reason === "end_turn" ? "final_answer" : undefined;
+            const item = { kind: "agent", id: `a${off}`, text: said, phase, at: time(l.timestamp) };
             this.replies.set(id, item);
             if (this.replies.size > 20) this.replies.delete(this.replies.keys().next().value);
             this.push(item);
@@ -999,7 +1002,7 @@ export class Conversation {
         }
       } else if (p.type === "message" && p.role === "assistant") {
         const words = this.agentText((Array.isArray(p.content) ? p.content : []).filter((it) => it?.type === "output_text" && it.text?.trim()).map((it) => it.text.trim()).join("\n\n"));
-        if (words) this.push({ kind: "agent", id: `a${off}`, text: words, at: time(l.timestamp) });
+        if (words) this.push({ kind: "agent", id: `a${off}`, text: words, phase: p.phase, at: time(l.timestamp) });
       } else if ((p.type === "function_call" || p.type === "custom_tool_call" || p.type === "local_shell_call") && p.name !== "wait" && p.name !== "sleep") {
         const cid = String(p.call_id ?? p.id ?? `c${off}`);
         // Codex's own questions (Plan mode): answered in its terminal, shown here as asked.

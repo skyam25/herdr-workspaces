@@ -12,6 +12,7 @@ const { space, tab, terminal } = liveFixtures;
 
 function sandbox(t) {
   const box = plainSandbox(t);
+  box.setState({ agent: true });
   box.inWorkspace('sp1');
   box.rewriteManifest('sp1', (draft) => ({ ...draft, board: { space: 'spB', tab: 'tbB' } }));
   return box;
@@ -1030,7 +1031,7 @@ test('a Codex worker starts with its model and reports on the move', (t) => {
   box.setState({ spaces: [space('sp1', [tab('tb1', [])])], selected: 'sp1' });
   box.hws(['todo', 'start', '--ids', item.id, '--folder', '/w', '--space', 'sp1', '--json'], { HC_TERMINAL_ID: 't9' });
   const run = box.actions().find((x) => x[1] === 'run');
-  assert.deepEqual(run.slice(11, 15), ['codex', '-m', 'gpt-6.1-sol', '-c']);
+  assert.deepEqual(run.slice(11, 16), ['codex', '--no-daemon', '-m', 'gpt-6.1-sol', '-c']);
   assert.match(run.at(-1), /--report=/);
   assert.match(run.at(-1), /hc send t9 "todo .*done, close \$HC_TERMINAL_ID"/);
   assert.equal(list(box)[0].session, null);
@@ -1142,6 +1143,7 @@ test('a plain space has no Board for the person either', (t) => {
 
 test('an agent cannot add a card to a workspace with no Tasks', (t) => {
   const box = plainSandbox(t);
+  box.setState({ agent: true });
   box.inWorkspace('sp1');
   box.setState({ spaces: [space('sp1', [tab('tb1', [terminal('t7', 'p7')])])], selected: 'sp1' });
 
@@ -1191,8 +1193,79 @@ test('todo start leaves a marker for its Claude worker', (t) => {
 test('todo send links the session the terminal registered', (t) => {
   const box = sandbox(t);
   const item = add(box, 'card');
-  box.setState({ hc: { t5: { foreground: { name: 'claude', argv: ['claude'], cwd: '/work' } } } });
+  box.setState({ hc: { t5: { foreground: { name: 'claude', argv: ['claude'], cwd: '/work', pid: 4321 } } } });
   box.json(['register', '--terminal', 't5', '--session', 'uuid-5']);
   const sent = box.json(['todo', 'send', '--id', item.id, '--terminal', 't5', '--space', 'sp1']);
   assert.deepEqual(sent.session, { tool: 'claude', id: 'uuid-5', folder: '/work' });
+});
+
+test('overlapping dispatch reserves the whole group, launches once and shares one status check', async (t) => {
+  const box = sandbox(t);
+  const cards = ['Copy', 'Layout', 'Preview'].map((title) => add(box, title, '--owner', 'agent'));
+  box.setState({ runDelay: 300 });
+  box.environment.HC_TERMINAL_ID = 't9';
+  const launch = (items) => box.hwsAsync(['todo', 'start', '--space', 'sp1', '--run', 'checkout', '--ids', items.map((c) => c.id).join(','), '--folder', '/w']);
+  const both = await Promise.all([launch(cards.slice(0, 2)), launch(cards.slice(1))]);
+  assert.equal(both.filter((r) => r.code === 0).length, 1);
+  assert.equal(box.actions().filter((a) => a[1] === 'run').length, 1);
+  const claimed = list(box).filter((c) => c.column === 'doing');
+  assert.equal(claimed.length, 2);
+  assert.equal(claimed[0].worker, claimed[1].worker);
+  assert.ok(claimed.every((c) => c.worker && c.run === 'checkout' && c.parent === 't9' && !c.launch));
+  box.clearCalls();
+  assert.deepEqual(todoJson(box, 'list', '--counts'), { counts: { todo: 1, doing: 2, waiting: 0, done: 0 }, spaces: ['sp1'], workspace: 'sp1', tasks: true });
+  assert.equal(box.calls().length, 0);
+  todoJson(box, 'status');
+  assert.equal(box.calls().filter((x) => x.args[0] === 'get').length, 1);
+});
+
+test('a failed launch restores ready cards and an unknown result prevents a second start or reassignment', (t) => {
+  const box = sandbox(t);
+  const card = add(box, 'Proof', '--owner', 'agent');
+  const launch = () => box.hws(['todo', 'start', '--space', 'sp1', '--folder', '/w', '--ids', card.id], { HC_TERMINAL_ID: 't9' });
+  box.setState({ runFails: true });
+  assert.equal(launch().code, 1);
+  assert.deepEqual(list(box), [card]);
+  box.setState({ runFails: false, runUnknown: true });
+  assert.match(launch().stderr, /outcome unknown/);
+  assert.equal(list(box)[0].column, 'waiting');
+  assert.equal(launch().code, 1);
+  assert.equal(failure(box, 'edit', '--id', card.id, '--owner', 'mine').code, 1);
+  assert.equal(box.actions().filter((a) => a[1] === 'run').length, 2);
+});
+
+test('a shell, a replacement process and a changed session never receive a task reply', (t) => {
+  const box = sandbox(t);
+  const { id } = add(box, 'Choose a price');
+  box.setState({ agent: false });
+  assert.equal(failure(box, 'send', '--terminal', 't1', '--id', id).code, 1);
+  assert.deepEqual(box.actions(), []);
+  box.setState({ agent: true });
+  box.json(['register', '--terminal', 't1', '--session', 'original']);
+  todoJson(box, 'send', '--terminal', 't1', '--id', id);
+  todoJson(box, 'move', '--column', 'waiting', '--note', 'Which plan?', '--id', id);
+  box.clearCalls();
+  for (const foreground of [{ name: 'zsh', pid: 3 }, { name: 'claude', pid: 4 }, { name: 'claude', pid: 4321 }]) {
+    box.setState({ hc: { t1: { foreground } } });
+    if (foreground.pid === 4321) box.json(['register', '--terminal', 't1', '--session', 'other']);
+    assert.equal(failure(box, 'reply', '--text', 'Free', '--id', id).code, 1);
+    assert.equal(list(box)[0].note, 'Which plan?');
+  }
+  assert.deepEqual(box.actions(), []);
+});
+
+test('two cards and a session link reuse a single verified Codex resume', (t) => {
+  const box = sandbox(t);
+  const cards = ['Plan', 'Test'].map((title) => add(box, title, '--owner', 'agent'));
+  box.setState({ spaces: [space('sp1', [tab('tb1', [])])], selected: 'sp1', hc: { t7: 'missing' } });
+  for (const card of cards) box.json(['todo', 'claim', '--id', card.id, '--terminal', 't7', '--space', 'sp1'], { HC_TERMINAL_ID: 't7', CODEX_THREAD_ID: 'cx' });
+  const { terminal } = todoJson(box, 'resume', '--id', cards[0].id);
+  assert.match(box.actions().find((x) => x[2] === 'tab.new').join(' '), /\["codex","resume","--no-daemon","cx"\]/);
+  assert.equal(failure(box, 'resume', '--id', cards[1].id).code, 1);
+  box.setState({ hc: { t7: 'missing', [terminal]: { foreground: { name: 'codex', argv: ['codex'], pid: 71, cwd: '/w' } } } });
+  box.json(['register', '--tool', 'codex', '--terminal', terminal, '--session', 'cx', '--folder', '/w']);
+  assert.equal(todoJson(box, 'resume', '--id', cards[1].id).terminal, terminal);
+  assert.equal(box.json(['session', 'open', '--session', 'cx', '--space', 'sp1']).terminal, terminal);
+  assert.equal(box.actions().filter((x) => x[2] === 'tab.new').length, 1);
+  assert.equal(box.actions().filter((x) => x[2] === 'pane.focus').length, 2);
 });

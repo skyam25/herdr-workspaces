@@ -1,6 +1,8 @@
 import { parseArgs } from 'node:util';
 
 import { artifactAdd, artifactKeep, artifactList, artifactMove, artifactScan, artifactSet, artifactTerminal, artifactTrash, artifactUntrack, link, review } from './commands/artifact.js';
+import { context } from './commands/context.js';
+import { installCodexHook } from './commands/codex.js';
 import { agentAdd, agentRemove, agentsList } from './commands/agents.js';
 import { ask } from './commands/ask.js';
 import { archive, unarchive } from './commands/archive.js';
@@ -19,7 +21,7 @@ import { sessionRead, sessionSearch } from './commands/session.js';
 import { tidyApply, tidyStart, tidyStatus, tidyStop } from './commands/tidy.js';
 import { boardAdd, boardOpen, spaceAdd, spaceMatch, spaceMove, spaceRemove } from './commands/spaces.js';
 import { surfaceDiscard, surfaceDone, surfaceFocus, surfaceList, surfaceMode, surfaceMove, surfaceOpen, surfacePop, surfaceResume, surfaceCli, surfaceSave, surfaceSocket, surfaceTargets, unfiledList } from './commands/surface.js';
-import { todoArchive, todoAdd, todoCapture, todoClaim, todoEdit, todoList, todoMove, todoNext, todoNote, todoReply, todoResume, todoSend, todoStart, todoStatus } from './commands/todo.js';
+import { todoArchive, todoAdd, todoCapture, todoClaim, todoEdit, todoList, todoMove, todoNext, todoNote, todoReply, todoResume, sessionOpen, todoSend, todoStart, todoStatus } from './commands/todo.js';
 import { view } from './commands/view.js';
 import { modelsSet, modelsShow } from './commands/models.js';
 import { HwsError, UsageError } from './errors.js';
@@ -45,12 +47,15 @@ const ROUTES = [
   { path: ['space', 'match'], run: spaceMatch, options: { space: text } },
   { path: ['current'], run: current, prunes: true, options: { terminal: text, line: flag } },
   { path: ['list'], run: list, prunes: true, options: { archived: flag } },
-  { path: ['register'], run: register, options: { terminal: text, session: text, role: text, folder: text } },
+  { path: ['register'], run: register, options: { terminal: text, session: text, role: text, folder: text, tool: text } },
+  { path: ['codex', 'install-hook'], run: installCodexHook, options: {} },
   { path: ['outputs'], run: outputs, options: { terminals: text } },
   { path: ['output', 'add'], run: outputAdd, options: { title: text, path: text, url: text, status: text } },
   { path: ['output', 'touch'], run: outputTouch, hidden: true, options: { path: text, origin: text } },
   { path: ['outline', 'new'], run: outlineNew, options: { target: text, path: text, kind: text, terminal: text }, positionals: 'any' },
-  { path: ['agents'], run: agentsList, options: { workspace: text, session: text } },
+  { path: ['context'], run: context, options: { workspace: text, space: text, ref: text } },
+  { path: ['agents'], run: agentsList, options: { workspace: text, session: text, context: flag } },
+  { path: ['session', 'open'], run: sessionOpen, options: { space: text, session: text, tool: text } },
   { path: ['session', 'read'], run: sessionRead, options: { workspace: text, turns: text, tools: flag }, positionals: 1 },
   { path: ['session', 'search'], run: sessionSearch, options: { workspace: text }, positionals: 'any' },
   { path: ['agent', 'add'], run: agentAdd, options: { session: text, folder: text, tool: text, workspace: text } },
@@ -97,7 +102,7 @@ const ROUTES = [
   { path: ['review'], run: review, options: { title: text, terminal: text, 'in-pane': flag, window: flag }, positionals: 1 },
   { path: ['view'], run: view, options: { terminal: text, 'in-pane': flag, window: flag, raw: flag }, positionals: 'any' },
   { path: ['ask'], run: ask, options: { title: text, file: text, terminal: text, 'in-pane': flag, window: flag } },
-  { path: ['todo', 'list'], run: todoList, options: { archived: flag, reports: flag, space: text } },
+  { path: ['todo', 'list'], run: todoList, options: { archived: flag, reports: flag, counts: flag, space: text } },
   {
     path: ['todo', 'add'],
     run: todoAdd,
@@ -111,7 +116,7 @@ const ROUTES = [
   { path: ['todo', 'move'], run: todoMove, options: { id: text, column: text, note: text, report: text, space: text } },
   { path: ['todo', 'status'], run: todoStatus, options: { space: text } },
   { path: ['todo', 'resume'], run: todoResume, options: { id: text, space: text } },
-  { path: ['todo', 'start'], run: todoStart, options: { ids: text, folder: text, owns: text, avoid: text, 'packet-file': text, space: text } },
+  { path: ['todo', 'start'], run: todoStart, options: { ids: text, folder: text, owns: text, avoid: text, run: text, 'packet-file': text, space: text } },
   { path: ['todo', 'capture'], run: todoCapture, options: { terminal: text, text, space: text } },
   { path: ['todo', 'note'], run: todoNote, options: { id: text, text, space: text } },
   { path: ['todo', 'next'], run: todoNext, options: { terminal: text, space: text } },

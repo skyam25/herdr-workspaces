@@ -62,11 +62,14 @@ export function sandbox(t) {
     HWS_PS: join(FAKES, 'fake-ps.cjs'),
     HWS_APPLICATIONS: join(dir, 'Applications'),
     CLAUDE_CONFIG_DIR: join(homeDir, '.claude'),
+    CODEX_HOME: join(homeDir, '.codex'),
     FAKE_PS_FILE: join(dir, 'ps.txt'),
     FAKE_STATE: statePath,
     FAKE_LOG: logPath,
     FAKE_TRASH_DIR: trashDir,
     HC_TERMINAL_ID: '',
+    CODEX_THREAD_ID: '',
+    CLAUDE_CODE_SESSION_ID: '',
   };
 
   const box = {

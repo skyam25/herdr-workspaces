@@ -1,5 +1,6 @@
+import { surfaceRecipient } from '../agent-session.js';
 import { HwsError } from '../errors.js';
-import { act, isLiveChild, isTerminalAlive, keepingSelection, killTerminal, sendText } from '../herdr.js';
+import { act, isLiveChild, isTerminalAlive, keepingSelection, killTerminal, sendText, terminalInfo } from '../herdr.js';
 import { withLock } from '../lock.js';
 import { expandFolder } from '../paths.js';
 import { requireFlag } from '../resolve.js';
@@ -39,8 +40,14 @@ export function orchestratorStart(flags) {
     const state = orchestratorState(readTodos(board));
     if (state?.live) return { terminal: state.terminal, started: false };
     return { terminal: openOrchestrator(space, board, folder), started: true };
-  });
-  if (!result.started) sendText(result.terminal, BOARD_CHANGED);
+  }, 180000);
+  if (!result.started) {
+    const info = terminalInfo(result.terminal, true);
+    if (surfaceRecipient(result.terminal, info)?.tool !== 'claude') {
+      throw new HwsError('Could not verify the orchestrator. Nothing sent.');
+    }
+    sendText(result.terminal, BOARD_CHANGED, info.status);
+  }
   return { data: result };
 }
 

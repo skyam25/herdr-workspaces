@@ -33,7 +33,7 @@ import { BgJobs } from "./core/bg-jobs.js";
 import { ChatReader } from "./core/chat-reader.js";
 import { words, howAnswered, codexOnScreen, codexSteps } from "./core/asks.js";
 // The rows' words and rules the web app's chat draws by too (core/chat-view.js).
-import { WORDS, clock, bgGroups, subagentsOf, subagentWord, senderName, briefLabel, firstUser, firstKeys, literal, fromName, sentTo, selfName, initialOf, newsWords, resolveArtifacts, unsigned, ownWords, fitThumbs, bandActs, bandOrder, imagesLine, questionsBelow, notSent, published, artifactLine, elapsed, reportMsg, doingWords, LOST, lostMessage, shellWord, sessionStarted, sessionFailed } from "./core/chat-view.js";
+import { condensedActivity, taskPreview, WORDS, clock, bgGroups, subagentsOf, subagentWord, senderName, briefLabel, firstUser, firstKeys, literal, fromName, sentTo, selfName, initialOf, newsWords, resolveArtifacts, unsigned, ownWords, fitThumbs, bandActs, bandOrder, imagesLine, questionsBelow, notSent, published, artifactLine, elapsed, reportMsg, doingWords, LOST, lostMessage, shellWord, sessionStarted, sessionFailed } from "./core/chat-view.js";
 // Sending the person's words, as the web app does (core/send.js).
 import { refusal, taskTag, messageBody, replyInstead, steerNow, reactionLine, mentionedIn, sendTyped, SETTLE } from "./core/send.js";
 // hc whose send goes as the person, with no caller: never "Another agent" on another machine (SHEP-3, core/person.js).
@@ -2891,7 +2891,7 @@ export default class Chat extends View {
     const block = (from, blk) => { for (let k = from; k < out.length; k++) out[k] = { ...out[k], blk }; };
     if (this.start === 0) out.push({ kind: "top", id: "top" });
     else if (this.start) out.push({ kind: "loading", id: "loading" });
-    const items = this.conv?.items ?? [];
+    const items = condensedActivity(this.conv?.items ?? [], this.opened, this.findQuery());
     const working = this.status() === "working";
     const arts = this.resolveArts(items);
     // The space's tasks' news lines (newsLines()): Herdr's in place, the rest each before the
@@ -2960,7 +2960,7 @@ export default class Chat extends View {
         // A fresh start's handover says it all in its label.
         const restart = /^<restart>/.test(x.text ?? "");
         // Another agent's message (who: its sender) is drawn as a message (SHEP-12).
-        out.push({ kind: "brief", id: x.id, label: this.brief(x, i, first), text: restart ? x.text.replace(/<\/?restart>/g, "") : x.from ? unsigned(x.text) : x.text, bare: restart, ...(x.from ? { who: fromName(x, (f, t) => this.sender(f, t), this.names()), at: x.at } : {}) });
+        out.push({ kind: "brief", id: x.id, label: this.brief(x, i, first), text: restart ? x.text.replace(/<\/?restart>/g, "") : x.from ? unsigned(x.text) : x.text, bare: restart, preview: this.t?.labels?.["hws.todo"] && !x.from ? taskPreview(x.text) : null, ...(x.from ? { who: fromName(x, (f, t) => this.sender(f, t), this.names()), at: x.at } : {}) });
         continue;
       }
       if (x.kind === "user") {
@@ -3136,7 +3136,12 @@ export default class Chat extends View {
   brief(x, i, first = 0) {
     // core/chat-view.js: the web app's chat labels them the same way. first: where the session's
     // first message is (firstUser()).
-    return briefLabel(x, i, { first, start: this.start, template: this.t?.template ?? null, task: Boolean(this.t?.labels?.["herdr.task"]), sender: (f, t) => this.sender(f, t), ...this.names() });
+    return briefLabel(x, i, { first, start: this.start, template: this.t?.template ?? null, task: Boolean(this.t?.labels?.["herdr.task"] || (this.t?.labels?.["hws.todo"] && taskPreview(x.text))), sender: (f, t) => this.sender(f, t), ...this.names() });
+  }
+
+  briefOpen(x) {
+    const query = this.findQuery().toLowerCase();
+    return this.opened.has(x.id) || Boolean(query && x.text?.toLowerCase().includes(query));
   }
 
   // What a row's height depends on: measured once per key and width.
@@ -3159,7 +3164,7 @@ export default class Chat extends View {
     switch (x.kind) {
       case "end": return 10;
       case "top": case "loading": case "note": return 36;
-      case "brief": return this.opened.has(x.id) ? (x.who ? 46 + lines(x.text, w - 50) * 20 : 32 + lines(x.text, w) * 19) : 20;
+      case "brief": return !x.activity && this.briefOpen(x) ? (x.who ? 46 + lines(x.text, w - 50) * 20 : 32 + lines(x.text, w) * 19) : 20;
       case "replyref": return 22;
       case "chips": return 30;
       case "imgs": return this.fitThumbs(x.paths).h + 8;
@@ -3280,7 +3285,7 @@ export default class Chat extends View {
           .child(div().flex_none().font_medium().text_color(t.foreground).child(k.ref ?? `#${k.id}`))
           .child(div().min_w(0).truncate().text_color(t.muted).child(k.title)))), 18, 3);
       case "brief": {
-        const open = this.opened.has(x.id);
+        const open = this.briefOpen(x);
         // Agent to agent, as a group chat (SHEP-12, SHEP-27): a message another agent sent ("Assistant on Mac mini ·
         // Home") or this one sent another ("Assistant → SHEP-4"). One quiet row like a news line: a speech bubble in the
         // accent, who (→ whom) a step stronger, its first words, its time; open, the sender's initial in place of the
@@ -3303,8 +3308,8 @@ export default class Chat extends View {
           .child(h_flex().gap(6).items_center().text_size(12).text_color(t.dim)
             .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none())
             .child(div().flex_none().text_color(t.muted).child(x.label))
-            .when(!open && !x.bare, (el) => el.child(div().flex_1().min_w(0).truncate().child(String(x.text ?? "").split("\n").find((l) => l.trim()) ?? ""))))
-          .when(open, (el) => el.child(div().pl(18).pt(6).text_size(12.5).text_color(t.muted)
+            .when(!open && !x.bare, (el) => el.child(div().flex_1().min_w(0).truncate().child(x.preview ?? String(x.text ?? "").split("\n").find((l) => l.trim()) ?? ""))))
+          .when(open && !x.activity, (el) => el.child(div().pl(18).pt(6).text_size(12.5).text_color(t.muted)
             .child(TextView.markdown(`${pre}chat-brief-${x.id}`, literal(x.text) || " ").selectable(true)))), 12, 0);
       }
       case "imgs":

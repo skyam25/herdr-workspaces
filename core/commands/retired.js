@@ -38,8 +38,8 @@ export function find(_flags, positionals) {
 function tabsFor(record) {
   if (record.sessions.length === 0) return [{ name: 'Claude', argv: ['claude'] }];
   return record.sessions.map((item, index) => ({
-    name: index === 0 ? 'Claude' : `Claude ${index + 1}`,
-    argv: resumeArgv({ tool: 'claude', id: item.sessionId }),
+    name: (item.tool === 'codex' ? 'Codex' : 'Claude') + (index ? ' ' + (index + 1) : ''),
+    argv: resumeArgv({ tool: item.tool ?? 'claude', id: item.sessionId }),
   }));
 }
 
@@ -61,6 +61,7 @@ export function reopen(_flags, [id]) {
     if (record.scratch) draft.places = { scratch: record.scratch };
     record.sessions.forEach((item, index) => {
       draft.terminals[index].sessionId = item.sessionId;
+      if (item.tool) draft.terminals[index].tool = item.tool;
     });
   });
   removeRetired(id);

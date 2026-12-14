@@ -7,16 +7,18 @@ import { home, transcriptPath } from './paths.js';
 
 // Every agent session a workspace has seen, oldest first, with the ones the person dropped.
 // The log only grows. Sessions recorded on terminals or archived tabs before the log existed join it.
+const key = (item) => (item.tool ?? 'claude') + ':' + item.session;
+
 export function loggedAgents(manifest) {
   const agents = [...(manifest.agents ?? [])];
-  const seen = new Set(agents.map((item) => item.session));
+  const seen = new Set(agents.map(key));
   const add = (entry) => {
-    if (seen.has(entry.session)) return;
-    seen.add(entry.session);
+    if (seen.has(key(entry))) return;
+    seen.add(key(entry));
     agents.push({ tool: 'claude', folder: null, terminal: null, role: null, firstSeen: null, source: 'terminal', ...entry });
   };
   for (const record of manifest.terminals ?? []) {
-    if (record.sessionId) add({ session: record.sessionId, terminal: record.terminal, role: record.role ?? null });
+    if (record.sessionId) add({ session: record.sessionId, tool: record.tool ?? 'claude', terminal: record.terminal, role: record.role ?? null });
   }
   for (const tab of (manifest.archived?.spaces ?? []).flatMap((space) => space.tabs ?? [])) {
     if (tab.session?.id) add({ session: tab.session.id, tool: tab.session.tool ?? 'claude', folder: tab.folder ?? null });
@@ -41,7 +43,7 @@ export function seedAgents(draft) {
 // Only the person's own `hws agent add` brings back a session they dropped.
 export function logAgent(draft, entry) {
   if (!draft.agents) seedAgents(draft);
-  const known = draft.agents.find((item) => item.session === entry.session);
+  const known = draft.agents.find((item) => key(item) === key(entry));
   if (known?.dropped && entry.source === 'manual') {
     delete known.dropped;
     return true;
@@ -57,7 +59,7 @@ export function logSpaceAgents(workspaceId, space) {
   const found = terminals.map((terminal) => ({ terminal, session: registeredSession(terminal) })).filter((item) => item.session);
   if (found.length === 0) return;
   updateManifest(workspaceId, (draft) => {
-    for (const { terminal, session } of found) logAgent(draft, { session: session.id, folder: session.folder, terminal, source: 'space' });
+    for (const { terminal, session } of found) logAgent(draft, { session: session.id, tool: session.tool ?? 'claude', folder: session.folder, terminal, source: 'space' });
   });
 }
 

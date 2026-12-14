@@ -31,7 +31,7 @@ function sessionIn(manifest, terminal) {
   const running = sessionOfTerminal(terminal);
   if (running) return running;
   const id = recordOf(manifest, terminal)?.sessionId;
-  return id ? { tool: 'claude', id, folder: null } : null;
+  return id ? { tool: recordOf(manifest, terminal).tool ?? 'claude', id, folder: null } : null;
 }
 
 // One entry per agent session, or one plain entry for a tab of shells. A tidy
@@ -60,11 +60,14 @@ const RESTORED_SESSIONS = 4;
 // What a kept workspace can reopen with once its spaces are already gone. Tab
 // names went with them, so each recent agent session becomes one tab.
 function afterTheFact(manifest) {
-  const seen = manifest.terminals.filter((item) => item.sessionId && item.role !== TIDY_ROLE).map((item) => item.sessionId);
-  const newest = [...new Set(seen)]
-    .sort((a, b) => (modifiedAt(transcriptPath(manifest.folder, b)) ?? 0) - (modifiedAt(transcriptPath(manifest.folder, a)) ?? 0))
-    .slice(0, RESTORED_SESSIONS);
-  const tabs = newest.map((id) => ({ name: null, folder: null, session: { tool: 'claude', id } }));
+  const seen = new Map();
+  for (const { sessionId: id, tool = 'claude', role } of manifest.terminals) {
+    if (!id || role === TIDY_ROLE) continue;
+    seen.set(tool + ':' + id, { tool, id });
+  }
+  const time = (s) => s.tool === 'claude' ? modifiedAt(transcriptPath(manifest.folder, s.id)) ?? 0 : 0;
+  const tabs = [...seen.values()].sort((a, b) => time(b) - time(a)).slice(0, RESTORED_SESSIONS)
+    .map((session) => ({ name: null, folder: null, session }));
   return [{ name: manifest.name, folder: null, board: false, tabs }, ...(manifest.board ? [{ name: 'Tasks', folder: null, board: true, tabs: [] }] : [])];
 }
 
@@ -112,7 +115,7 @@ function folderChooser(manifest) {
   return (space, tab) => usable(tab?.folder) ?? usable(space.folder) ?? manifest.folder;
 }
 
-const openedRecord = (tab, opened) => ({ terminal: opened.terminal, tabId: opened.tab, sessionId: tab.session?.id ?? null });
+const openedRecord = (tab, opened) => ({ terminal: opened.terminal, tabId: opened.tab, sessionId: tab.session?.id ?? null, ...(tab.session?.tool === 'codex' ? { tool: 'codex' } : {}) });
 
 // Opens a space and its tabs, and returns the space id and the opened terminals.
 function openSpace(space, chooseFolder) {
@@ -135,7 +138,7 @@ function openBoardSpace(manifest, space, chooseFolder) {
 function mergeRecords(terminals, opened) {
   const kept = terminals.filter((item) => item.sessionId);
   for (const record of opened) {
-    const earlier = record.sessionId && kept.find((item) => item.sessionId === record.sessionId);
+    const earlier = record.sessionId && kept.find((item) => item.sessionId === record.sessionId && (item.tool ?? 'claude') === (record.tool ?? 'claude'));
     if (earlier) Object.assign(earlier, record);
     else kept.push({ ...record, role: null });
   }

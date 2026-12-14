@@ -473,7 +473,7 @@ function agentRow(t, host, workspace, agent, now) {
     .rounded(6)
     .cursor_pointer()
     .hover((st) => st.bg(t.hover))
-    .on_click((_e, cx) => host.citeAction({ kind: "session", value: agent.session, folder: agent.folder }, workspace, cx))
+    .on_click((_e, cx) => host.citeAction({ kind: "session", value: agent.session, folder: agent.folder, tool: agent.tool ?? 'claude' }, workspace, cx))
     .child(div().size(6).rounded(3).flex_none().bg(isActive ? t.ansi2 : t.border))
     .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(isActive ? t.foreground : t.muted).child(title))
     .when(Boolean(agent.role), (el) => el.child(pill(t, agent.role)))
@@ -506,7 +506,15 @@ export function agentsSection({ t, host, workspace, now }) {
   if (!log || log.length === 0) return null;
   const active = log.filter((a) => a.status === "active");
   const ended = log.filter((a) => a.status !== "active");
-  const shown = host.showAllAgents ? ended : ended.slice(0, AGENT_ROWS);
+  const entries = new Map((host.agentLog.entries ?? []).map((x) => [x.ref, x]));
+  const recent = ended.filter((a) => {
+    const n = entries.get(`session:${a.tool ?? "claude"}:${a.session}`);
+    const cards = n?.related.filter((e) => e.ref.startsWith("card:")).map((e) => entries.get(e.ref)) ?? [];
+    return !cards.length || !cards.every((c) => c?.archived && c.status === "done" && c.hasReport)
+      || cards.every((c) => (a.activeAt ?? 0) > c.at);
+  });
+  const limit = Math.min(AGENT_ROWS, recent.length);
+  const shown = host.showAllAgents ? ended : recent.slice(0, limit);
   return v_flex()
     .flex_none()
     .gap(1)
@@ -514,8 +522,8 @@ export function agentsSection({ t, host, workspace, now }) {
     .child(div().px(8).pb(2).text_size(11.5).text_color(t.muted).child([active.length && `${active.length} running`, ended.length && `${ended.length} ended`].filter(Boolean).join(" · ")))
     .children(active.map((a) => agentRow(t, host, workspace, a, now)))
     .children(shown.map((a) => agentRow(t, host, workspace, a, now)))
-    .when(ended.length > AGENT_ROWS, (el) =>
-      el.child(smallButtonRow(t, "agents-more", host.showAllAgents ? "Show fewer" : `${ended.length - AGENT_ROWS} more`, (_e, cx) => {
+    .when(ended.length > limit, (el) =>
+      el.child(smallButtonRow(t, "agents-more", host.showAllAgents ? "Show fewer" : `${ended.length - limit} more`, (_e, cx) => {
         host.showAllAgents = !host.showAllAgents;
         cx.notify();
       })),
@@ -700,4 +708,103 @@ export function recordSection({ t, host, workspace, now }) {
     .when(artifacts.length === 0, (el) => el.child(dimLine(t, "None yet.")))
     .children(artifacts)
     .child(h_flex().px(8).pt(6).child(smallButton(t, "promote", "Promote…", () => host.openPromote(workspace))));
+}
+
+// Each step reveals only direct links. Back follows the actual path, even
+// when two topics share a decision or several cards used the same worker.
+export function relatedSection({ t, host, workspace }) {
+  const log = host.agentLog?.workspaceId === workspace.id ? host.agentLog : null;
+  if (log?.error) return dimLine(t, "Related work unavailable. " + log.error);
+  if (!log?.entries?.length) return null;
+  const nodes = new Map(log.entries.map((n) => [n.ref, n]));
+  const kind = (n) => n.ref.split(":")[0];
+  const linked = (n) => n.related.map((edge) => nodes.get(edge.ref)).filter(Boolean);
+  const covered = (c) => c.related.some((edge) => edge.ref.startsWith("topic:"));
+  const counts = (tasks) => {
+    const done = tasks.filter((c) => c.status === "done").length;
+    const waiting = tasks.filter((c) => c.status === "waiting" && !c.archived).length;
+    const doing = tasks.filter((c) => c.status === "doing" && !c.archived).length;
+    return [tasks.length + (tasks.length === 1 ? " task" : " tasks"), done && done + " done",
+      waiting && waiting + " waiting", doing && doing + " in progress"].filter(Boolean).join(" · ");
+  };
+  const priority = (c) => c.archived ? 4 : ({ waiting: 0, doing: 1, todo: 2, done: 3 }[c.status] ?? 5);
+  const byPriority = (a, b) => priority(a) - priority(b) || (b.at ?? 0) - (a.at ?? 0);
+  const focus = nodes.get(host.contextTrail.at(-1));
+  const root = v_flex().flex_none().gap(3).child(sectionTitle(t, "Related work"));
+  const row = (n, prefix, detail, emphasis = false) => v_flex().flex_none().gap(2).px(8).py(4).rounded(5)
+    .id("related-" + n.ref).cursor_pointer().hover((s) => s.bg(t.hover))
+    .on_click((_e, cx) => {
+      const existing = host.contextTrail.indexOf(n.ref);
+      if (existing >= 0) host.contextTrail = host.contextTrail.slice(0, existing);
+      host.contextTrail.push(n.ref);
+      cx.notify();
+    })
+    .child(h_flex().gap(6).items_center()
+      .child(div().flex_none().text_size(11).text_color(emphasis ? t.ansi3 : t.dim).child(prefix))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).child(n.title))
+      .child(div().flex_none().text_color(t.dim).child("›")))
+    .when(Boolean(detail), (el) => el.child(div().truncate().text_size(11).text_color(t.muted).child(detail)));
+  if (host.contextTrail.length) {
+    root.child(smallButtonRow(t, "related-back", "‹ Back", (_e, cx) => { host.contextTrail.pop(); cx.notify(); }));
+    if (!focus) return root.child(dimLine(t, "This item is no longer linked."));
+    const type = kind(focus);
+    const value = focus.id ?? focus.ref.slice(type.length + 1);
+    root.child(div().px(8).text_size(13).font_medium().whitespace_normal().child(focus.title));
+    root.child(dimLine(t, [type, focus.archived ? "archived" : focus.status].filter(Boolean).join(" · ")));
+    if (focus.detail) root.child(dimLine(t, focus.detail));
+    if (["topic", "run", "session"].includes(type)) {
+      const tasks = linked(focus).filter((x) => kind(x) === "card");
+      if (tasks.length) root.child(dimLine(t, counts(tasks)));
+    }
+    if (["session", "card", "artifact", "commit"].includes(type)) {
+      const label = { session: focus.status === "active" ? "Show session" : "Open or resume session", card: "View task", artifact: "Open artifact", commit: "Copy commit" }[type];
+      root.child(smallButtonRow(t, "related-open", label, (_e, cx) => host.citeAction({ kind: type, value, tool: focus.tool }, workspace, cx)));
+    }
+    if (type === "decision" || type === "current") {
+      const context = isCurrentFor(host, workspace);
+      const file = type === "decision" ? context?.status?.record?.decisions?.path : context?.currentPath;
+      if (file) root.child(smallButtonRow(t, "related-read", type === "decision" ? "Read decisions" : "Read current note",
+        (_e, cx) => host.openReader({ title: focus.title, candidates: [file], reveal: file }, cx)));
+    }
+    const reasons = new Map(focus.related.map((e) => [e.ref, e.reason]));
+    return root.children(linked(focus).sort(byPriority).map((n) => row(n, reasons.get(n.ref) + " · " + kind(n),
+      [n.archived ? "archived" : n.status, n.detail].filter(Boolean).join(" · "), n.status === "waiting" && !n.archived)));
+  }
+  const groups = [], history = [];
+  for (const n of nodes.values()) {
+    const type = kind(n);
+    if (!["topic", "run", "session", "decision", "current", "card", "artifact"].includes(type)) continue;
+    const peers = linked(n);
+    if (type === "session" && !peers.some((x) => kind(x) === "card" && !x.related.some((e) => e.ref.startsWith("run:")))) continue;
+    if (type === "card" && peers.some((x) => ["run", "session", "topic"].includes(kind(x)))) continue;
+    if (type === "artifact" && peers.some((x) => ["topic", "decision", "current", "card"].includes(kind(x)))) continue;
+    if (type === "current" && peers.some((x) => ["card", "decision", "topic"].includes(kind(x)))) continue;
+    const tasks = (type === "card" ? [n] : peers.filter((x) => kind(x) === "card")).sort(byPriority);
+    // When a topic covers the entire run, show the run through its tasks.
+    if (["run", "session"].includes(type) && tasks.length && tasks.every(covered)) continue;
+    if (type === "decision" && peers.some((x) => kind(x) === "topic")) continue;
+    const waiting = tasks.find((c) => !c.archived && c.status === "waiting" && (type === "topic" || !covered(c)));
+    const label = type[0].toUpperCase() + type.slice(1);
+    const title = ["Session", "Run"].includes(label) ? (waiting ?? tasks[0])?.title ?? n.title : n.title;
+    const summary = tasks.length ? [counts(tasks), waiting?.detail || tasks[0].detail].filter(Boolean).join(" · ") : n.status || peers.length + " linked";
+    const archivedTasks = tasks.length && tasks.every((c) => c.archived && c.status === "done" && c.hasReport);
+    const active = (x) => x.status === "active" || kind(x) === "current" ||
+      (kind(x) === "session" && tasks.every((c) => (x.at ?? 0) > c.at));
+    const archived = n.status === "replaced" || n.status === "superseded" ||
+      (archivedTasks && type !== "decision" && !active(n) && !peers.some(active));
+    (archived ? history : groups).push({ node: { ...n, title }, label, summary, waiting, rank: waiting ? 0 : type === "topic" ? 1 : tasks.some((x) => x.status === "doing") ? 2 : 3, at: tasks[0]?.at ?? n.at ?? 0 });
+  }
+  const draw = (g) => row(g.node, g.waiting ? "Needs you" : g.label, g.summary, Boolean(g.waiting));
+  groups.sort((a, b) => a.rank - b.rank || b.at - a.at);
+  const limit = Math.max(5, groups.filter((g) => g.waiting).length);
+  root.children(groups.slice(0, limit).map(draw));
+  const more = [...groups.slice(limit), ...history.sort((a, b) => b.at - a.at)];
+  if (more.length) {
+    root.child(smallButtonRow(t, "related-more", host.showHistory ? "Show fewer" : `More work and history (${more.length})`, (_e, cx) => {
+      host.showHistory = !host.showHistory;
+      cx.notify();
+    }));
+    if (host.showHistory) root.children(more.map(draw));
+  }
+  return root;
 }

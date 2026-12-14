@@ -1,13 +1,14 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { callerSession, resumeArgv, sessionOfTerminal } from '../agent-session.js';
+import { callerSession, resumeArgv, surfaceRecipient, sameRecipient } from '../agent-session.js';
 import { agentArgv, agentTool } from '../agent-tools.js';
 import { HwsError, UsageError } from '../errors.js';
-import { act, isTerminalAlive, keepingSelection, killTerminal, sendText, startWorker, terminalInfo, windowStatus } from '../herdr.js';
+import { act, focusTerminal, isTerminalAlive, keepingSelection, killTerminal, sendText, startWorker, terminalInfo, windowStatus } from '../herdr.js';
+import { workspaceAgents } from '../agents.js';
 import { withLock } from '../lock.js';
-import { manifestOfSpace, readManifest, writeJsonAtomic } from '../manifest.js';
+import { manifestOfSpace, readManifest, updateManifest, writeJsonAtomic } from '../manifest.js';
 import { capturePath, todosPath } from '../paths.js';
 import { callerIsAgent, requireFlag, spaceOfTerminal, splitList } from '../resolve.js';
 import { agentModels } from '../settings.js';
@@ -144,6 +145,7 @@ function refuseAgentAssigning(id) {
 
 function findChangeableItem(todos, id) {
   const item = findOpenItem(todos, id);
+  if (item.launch && (callerIsAgent() || Date.now() - item.launch.at < 90000)) throw new HwsError('Worker is starting. Try again shortly.');
   refuseAgentOnMine(item);
   return item;
 }
@@ -164,7 +166,18 @@ function changeOpenItem(space, id, changes, reported = false) {
     const item = findChangeableItem(todos, id);
     if (reporter && reporter !== todos.orchestrator?.terminal && (changes.column ?? item.column) !== 'todo') {
       item.terminal ??= reporter;
-      if (session && item.terminal === reporter && item.session?.id !== session.id) item.session = session;
+      if (session && item.terminal === reporter && !matches(item.session, session)) {
+        item.session = session;
+        delete item.recipient;
+      }
+    }
+    if (item.launch && changes.column !== 'todo') throw new HwsError('Check the interrupted worker before moving the card back to To do.');
+    if (changes.column === 'todo') {
+      delete item.launch;
+      delete item.recipient;
+      delete item.run;
+      delete item.worker;
+      delete item.parent;
     }
     Object.assign(item, changes, { updatedAt: Date.now() });
     return item;
@@ -220,7 +233,12 @@ function agentFields(owner) {
 }
 
 function claim(item, terminal, fields) {
-  return Object.assign(item, { column: 'doing', terminal, note: '', updatedAt: Date.now() }, fields);
+  // A previously stopped worker cannot authorize a reply to the new one.
+  delete item.recipient;
+  delete item.run;
+  delete item.worker;
+  delete item.parent;
+  return Object.assign(item, { column: 'doing', terminal, session: null, note: '', updatedAt: Date.now() }, fields);
 }
 
 // A claim made for another terminal says nothing about that terminal's session.
@@ -243,6 +261,14 @@ function textToSend(item) {
 export function todoList(flags) {
   const space = callerSpace(flags);
   const manifest = manifestOfSpace(space);
+  if (flags.counts) {
+    if (!manifest && callerIsAgent()) requireWorkspace(space);
+    const counts = { todo: 0, doing: 0, waiting: 0, done: 0 };
+    if (manifest) for (const item of readTodos(manifest.id).items) {
+      if (!item.archived && COLUMNS.includes(item.column)) counts[item.column]++;
+    }
+    return { data: { counts, spaces: manifest?.spaces ?? [space], workspace: manifest?.id ?? null, tasks: Boolean(manifest?.board) } };
+  }
 
   // A mod asks with no terminal, and a plain space answers that it has no Board.
   if (!manifest && !callerIsAgent()) return { data: { items: [], orchestrator: null, spaces: [space], workspace: null, tasks: false } };
@@ -349,22 +375,54 @@ export function todoStart(flags) {
   if (!orchestrator) throw new UsageError('run this inside the orchestrator terminal');
   const space = resolveSpace(flags);
   const board = boardOf(space);
-  const todos = readTodos(board);
-  const items = ids.map((id) => findClaimableItem(todos, id));
+  if (!ids.length || ids.length > 5 || new Set(ids).size !== ids.length) throw new UsageError('start one to five distinct cards');
+  if (flags.run !== undefined && !/^[a-zA-Z0-9._-]{1,64}$/.test(flags.run)) throw new UsageError('invalid run id');
+  const launch = { worker: randomUUID() };
   const worker = agentModels().worker;
   const packet = flags['packet-file'] ? readFileSync(flags['packet-file'], 'utf8') : '';
 
   // Naming Claude's session up front means a worker that dies early can still be resumed.
   const tool = agentTool(worker.tool);
   const session = tool.sessionFlag ? { tool: worker.tool, id: randomUUID(), folder, model: worker.model, effort: worker.effort } : null;
-  const prompt = workerPrompt({ items, space, orchestrator, packet, owns: splitList(flags.owns), avoid: splitList(flags.avoid), hooks: tool.reportsByHook });
   const name = `todo-${ids[0]}-${randomBytes(2).toString('hex')}`;
-  const started = startWorker({ name, label: `hws.todo=${ids.join(',')}`, cwd: folder, argv: [...agentArgv(worker), ...(session ? [tool.sessionFlag, session.id] : []), prompt] });
-  updateTodos(board, (current) => {
-    for (const id of ids) claim(findOpenItem(current, id), started.address, { session });
+  // Only the reservation holds the board lock. A crash leaves the cards visible
+  // in Waiting, never silently available to another worker.
+  const { items, run } = updateTodos(board, (todos) => {
+    const group = ids.map((id) => findClaimableItem(todos, id));
+    launch.at = Date.now();
+    const items = group.map((item) => ({ ...item }));
+    for (const item of group) Object.assign(item, { launch, column: 'waiting', note: `Starting ${name}. If interrupted, check the worker before retrying.` });
+    return { items, run: flags.run ?? randomUUID() };
   });
+  let started;
+  try {
+    const prompt = workerPrompt({ items, space, orchestrator, packet, owns: splitList(flags.owns), avoid: splitList(flags.avoid), hooks: tool.reportsByHook });
+    started = startWorker({ name, label: `hws.todo=${ids.join(',')}`, cwd: folder, argv: [...agentArgv(worker), ...(session ? [tool.sessionFlag, session.id] : []), prompt] });
+    updateTodos(board, (current) => {
+      const group = ids.map((id) => findOpenItem(current, id));
+      if (group.some((x) => x.launch?.worker !== launch.worker || x.owner !== 'agent' || x.column !== 'waiting')) {
+        throw new HwsError('A reserved card changed during launch');
+      }
+      for (const item of group) {
+        delete item.launch;
+        claim(item, started.address, { session, run, worker: launch.worker, parent: orchestrator });
+      }
+    });
+  } catch (error) {
+    if (!started && error.uncertain) throw new HwsError(`Launch outcome unknown. Check ${name} before moving the cards back to To do.`);
+    if (started && !killTerminal(started.address)) throw new HwsError(`Check worker ${started.address} before retrying. ${error.message}`);
+    updateTodos(board, (current) => {
+      for (const previous of items) {
+        const item = current.items.find((x) => x.id === previous.id && x.launch?.worker === launch.worker);
+        if (!item) continue;
+        delete item.launch;
+        if (item.column === 'waiting') Object.assign(item, { column: previous.column, note: previous.note });
+      }
+    });
+    throw error;
+  }
   if (tool.reportsByHook) expectCapture(started.address);
-  return { data: { ...started, cards: ids, tool: worker.tool, model: worker.model } };
+  return { data: { ...started, cards: ids, run, worker: launch.worker, tool: worker.tool, model: worker.model } };
 }
 
 export function todoNote(flags) {
@@ -390,38 +448,137 @@ export function todoClaim(flags) {
   return { data: item };
 }
 
-// The send outlasts the lock's stale limit, so it runs outside the lock.
+function requireAgent(terminal, saved, expected) {
+  const info = terminalInfo(terminal, true);
+  if (!info || info.exit_code != null || info.state !== 'live') throw new HwsError(`terminal ${terminal} is not live`);
+  const recipient = surfaceRecipient(terminal, info);
+  if (!recipient || (expected && !sameRecipient(expected, recipient))) throw new HwsError(`Cannot verify the original agent in ${terminal}. Nothing sent.`);
+  const id = recipient.session;
+  const session = id ? { tool: recipient.tool, id, folder: info.foreground.cwd ?? null } : null;
+  if (saved && (recipient.tool !== saved.tool || id !== saved.id)) {
+    throw new HwsError(`The session in ${terminal} changed or cannot be verified. Nothing sent.`);
+  }
+  return { recipient, session, status: info.status };
+}
+
 export function todoSend(flags) {
   const id = requireFlag(flags, 'id');
   const terminal = requireFlag(flags, 'terminal');
   const board = resolveBoard(flags);
   const item = findChangeableItem(readTodos(board), id);
+  if (item.launch) throw new HwsError('Check the interrupted worker before reassigning.');
   if (item.owner !== 'agent') refuseAgentAssigning(id);
-  if (!isTerminalAlive(terminal)) throw new HwsError(`terminal ${terminal} is not live`);
-  sendText(terminal, textToSend(item));
-  return { data: changeOpenItem(board, id, { terminal, column: 'doing', owner: 'agent', session: sessionOfTerminal(terminal) }) };
+  const { recipient, session, status } = requireAgent(terminal);
+  sendText(terminal, textToSend(item), status);
+  return { data: changeOpenItem(board, id, { terminal, column: 'doing', owner: 'agent', session, recipient }) };
 }
 
-function openSessionTab(space, title, session, text) {
-  return act('tab.new', { name: title.slice(0, 40), space, folder: session.folder, argv: resumeArgv(session, text) }).terminal;
+const matches = (a, b) => a?.id === b.id && (a.tool ?? 'claude') === (b.tool ?? 'claude');
+
+// All entry points share the same lock and address book, including tabs still
+// starting up. Never treat an unresponsive core as proof the session ended.
+function reachSession(space, board, session, title, text, cardId) {
+  if (!['claude', 'codex'].includes(session.tool) || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(session.id)) {
+    throw new HwsError('Invalid saved provider or session id.');
+  }
+  const key = createHash('sha256').update(JSON.stringify([board, session.tool, session.id])).digest('hex');
+  return withLock(`open-${key}`, () => {
+    const manifest = readManifest(board);
+    if (!manifest?.spaces.includes(space)) throw new HwsError('Workspace changed. Reopen the card.');
+    const todos = readTodos(board);
+    const card = cardId && findChangeableItem(todos, cardId);
+    if (card && !matches(card.session, session)) throw new HwsError('Card session changed. Reopen the card.');
+    const terminals = new Set([
+      ...manifest.terminals.filter((x) => x.sessionId === session.id && (x.tool ?? 'claude') === session.tool).map((x) => x.terminal),
+      ...todos.items.filter((x) => matches(x.session, session)).map((x) => x.terminal),
+    ]);
+    let uncertain = false;
+    for (const terminal of terminals) {
+      if (!terminal) continue;
+      const info = terminalInfo(terminal, true);
+      if (!info || info.exit_code != null || info.state !== 'live') continue;
+      const agent = surfaceRecipient(terminal, info);
+      const known = agent?.session;
+      if (!agent || !known) { uncertain = true; continue; }
+      if (agent.tool !== session.tool || known !== session.id) {
+        if (terminal === card?.terminal && text) throw new HwsError('The card agent changed. Nothing sent.');
+        continue;
+      }
+      if (text) {
+        const { status } = requireAgent(terminal, session, card?.terminal === terminal && card.recipient);
+        sendText(terminal, text, status);
+      } else if (info.labels?.['hws.todo'] && !info.labels?.['herdr.chat']) {
+        act('terminal.peek', { terminal });
+      } else focusTerminal(terminal);
+      return terminal;
+    }
+    if (uncertain) throw new HwsError('Could not verify the original agent. Check the terminal before retrying.');
+    const open = () => act('tab.new', { name: title.slice(0, 40), space, folder: session.folder ?? manifest.folder, argv: resumeArgv(session, text) });
+    const opened = text ? keepingSelection(open) : open();
+    if (!opened.terminal) throw new HwsError('Herdr did not return a terminal');
+    updateManifest(board, (draft) => {
+      if (!draft.terminals.some((t) => t.terminal === opened.terminal)) {
+        draft.terminals.push({ terminal: opened.terminal, tabId: opened.tab ?? null, sessionId: session.id, tool: session.tool });
+      }
+    });
+    return opened.terminal;
+  }, 180000);
 }
 
-// The send outlasts the lock's stale limit, so it runs outside the lock.
+export function sessionOpen(flags) {
+  const space = resolveSpace(flags);
+  const board = boardOf(space);
+  const id = requireFlag(flags, 'session');
+  const manifest = readManifest(board);
+  const agents = workspaceAgents(manifest).filter((a) => a.session === id);
+  const cards = readTodos(board).items.filter((x) => x.session?.id === id);
+  const sources = manifest.artifacts.flatMap((a) => a.sessions ?? []).filter((s) => s.id === id);
+  const providers = new Set([...agents, ...cards.map((x) => x.session), ...sources].map((a) => a.tool ?? 'claude'));
+  if (!flags.tool && providers.size > 1) throw new HwsError('Choose a provider with --tool');
+  const tool = flags.tool ?? [...providers][0];
+  const agent = agents.find((a) => (a.tool ?? 'claude') === tool);
+  const saved = cards.find((x) => x.session.tool === tool)?.session;
+  if (!providers.has(tool) || !['claude', 'codex'].includes(tool)) throw new HwsError('No such session in this workspace');
+  const terminal = reachSession(space, board, saved ?? { id, tool, folder: agent?.folder }, `Resume ${id.slice(0, 8)}`);
+  return { data: { terminal }, text: terminal };
+}
+
 export function todoReply(flags) {
   const id = requireFlag(flags, 'id');
   const text = textFrom(flags);
   const space = resolveSpace(flags);
   const board = boardOf(space);
-  const { title, terminal, note, replies, session } = findChangeableItem(readTodos(board), id);
+  const { title, terminal, note, session, recipient } = findChangeableItem(readTodos(board), id);
   if (!terminal && !session) throw new HwsError(`to-do ${id} has no terminal`);
-  const reply = { question: note, answer: text, at: Date.now() };
-  const alive = terminal && isTerminalAlive(terminal);
-  if (!alive && !session) throw new HwsError(`terminal ${terminal} is not live`);
-  if (alive) sendText(terminal, text);
+  let reached = terminal;
+  if (session) reached = reachSession(space, board, session, title, text, id);
+  else {
+    const target = requireAgent(terminal, null, recipient);
+    if (!recipient) throw new HwsError('No verified recipient for this card. Reassign it before replying.');
+    sendText(terminal, text, target.status);
+  }
+  return { data: updateTodos(board, (todos) => {
+    const item = findChangeableItem(todos, id);
+    if (item.terminal !== terminal || (session && !matches(item.session, session))) throw new HwsError('Reply sent but card changed. Check Tasks.');
+    item.replies.push({ question: note, answer: text, at: Date.now() });
+    if (reached !== terminal) delete item.recipient;
+    return Object.assign(item, { terminal: reached, note: '', column: 'doing', updatedAt: Date.now() });
+  }) };
+}
 
-  // A closed session comes back with the person's words as its next message, so the window stays put.
-  const reached = alive ? terminal : keepingSelection(() => openSessionTab(space, title, session, text));
-  return { data: changeOpenItem(board, id, { terminal: reached, note: '', column: 'doing', replies: [...replies, reply] }) };
+export function todoResume(flags) {
+  const id = requireFlag(flags, 'id');
+  const space = resolveSpace(flags);
+  const board = boardOf(space);
+  const item = findChangeableItem(readTodos(board), id);
+  if (!item.session) throw new HwsError(`to-do ${id} has no saved session`);
+  const terminal = reachSession(space, board, item.session, item.title, null, id);
+  return { data: updateTodos(board, (todos) => {
+    const current = findChangeableItem(todos, id);
+    if (!matches(current.session, item.session)) throw new HwsError('Card session changed');
+    if (terminal !== current.terminal) delete current.recipient;
+    return Object.assign(current, { terminal, updatedAt: Date.now() });
+  }) };
 }
 
 // What an orchestrator needs on each wake, without the text of every finished card.
@@ -430,28 +587,22 @@ export function todoStatus(flags) {
   const todos = readTodos(boardOf(space));
   const open = todos.items.filter((item) => !item.archived);
   const inColumn = (column) => open.filter((item) => item.column === column);
+  const live = new Map();
+  const running = (terminal) => {
+    if (!terminal) return false;
+    if (!live.has(terminal)) live.set(terminal, isTerminalAlive(terminal));
+    return live.get(terminal);
+  };
   const ready = inColumn('todo').filter((item) => item.owner === 'agent').sort((a, b) => a.createdAt - b.createdAt);
   const data = {
     ready: ready.map(({ id, title, notes, note, worktree }) => ({ id, title, notes, note, worktree })),
-    inFlight: inColumn('doing').map(({ id, title, terminal }) => ({ id, title, terminal, live: Boolean(terminal) && isTerminalAlive(terminal) })),
+    inFlight: inColumn('doing').map(({ id, title, terminal }) => ({ id, title, terminal, live: running(terminal) })),
     waiting: inColumn('waiting').map(({ id, title, note }) => ({ id, title, note })),
     needsAllow: inColumn('todo').filter((item) => item.owner === 'unassigned').length,
     done: inColumn('done').length,
     orchestrator: orchestratorState(todos),
   };
   return { data, text: `${data.ready.length} ready, ${data.inFlight.length} in flight, ${data.waiting.length} waiting, ${data.needsAllow} need Allow` };
-}
-
-// Opens the card's saved session in a new tab of this space.
-export function todoResume(flags) {
-  const id = requireFlag(flags, 'id');
-  const space = resolveSpace(flags);
-  const board = boardOf(space);
-  const item = findChangeableItem(readTodos(board), id);
-  if (!item.session) throw new HwsError(`to-do ${id} has no saved session`);
-  if (item.terminal && isTerminalAlive(item.terminal)) throw new HwsError(`to-do ${id} still has a live session`);
-  const terminal = openSessionTab(space, item.title, item.session);
-  return { data: changeOpenItem(board, id, { terminal }) };
 }
 
 // An agent leaves the person's own cards alone.
@@ -473,6 +624,7 @@ export function todoArchive(flags) {
   const id = requireFlag(flags, 'id');
   const item = updateTodos(resolveBoard(flags), (todos) => {
     const found = findItem(todos, id);
+    if (found.launch) throw new HwsError('Move the interrupted worker back to To do before archiving');
     refuseAgentOnMine(found);
     if (!found.archived) Object.assign(found, { archived: true, updatedAt: Date.now() });
     return found;

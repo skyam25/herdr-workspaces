@@ -706,3 +706,28 @@ describe("workspace summary", () => {
     });
   }
 });
+
+it("skips inventory on compaction while retaining workspace and decision context", () => {
+  homeStub({ tidy: status() });
+  const context = contextOf(run(HOOK, { input: JSON.stringify({ ...JSON.parse(STDIN), source: "compact" }) }));
+  assert.match(context, /hws context/);
+  assert.ok(context.includes(FRESHNESS));
+  assert.deepEqual(calls(), WORKSPACE_CALLS.filter((cmd) => !cmd.includes("artifact scan")));
+});
+
+it("the optional Codex hook registers a root thread only in a Herdr terminal", () => {
+  homeStub();
+  const runEvent = (event, terminal = "t13") => {
+    const result = spawnSync(process.execPath, [join(ROOT, "hooks", "codex-start.mjs")], {
+      env: { HOME: home, PATH: nodeBin + ":/usr/bin:/bin", HC_TERMINAL_ID: terminal },
+      input: JSON.stringify({ ...JSON.parse(STDIN), ...event }), encoding: "utf8",
+    });
+    assertSilent(result);
+  };
+  runEvent({ agent_id: "child" });
+  runEvent({ hook_event_name: "SubagentStart" });
+  runEvent({}, "");
+  assert.deepEqual(calls(), []);
+  runEvent({ source: "resume" });
+  assert.deepEqual(calls(), [`bin register --tool codex --terminal t13 --session sess-1 --folder ${FOLDER} --json`]);
+});

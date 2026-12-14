@@ -1101,14 +1101,14 @@ test("a card cite opens the card dialog over the Board", async () => {
   assert.deepEqual(spec.props, { view: "todo", space: "spb", id: "17", height: spec.height });
 });
 
-test("a session cite resumes in a new tab, or focuses the session when it still runs", async () => {
-  const H = kept();
+test("a session cite and a Codex row use the shared session opener", async () => {
+  const H = kept({}, { "session open": { terminal: "t13" } });
   const m = await mount("hws-panel", {});
   await m.click("cite-4-1");
-  assert.deepEqual(H.runs.at(-1), { name: "tab.new", args: { name: "Resume abcdef12", space: "spc1", folder: KEPT.folder, argv: ["claude", "--resume", "abcdef1234567890"] } });
+  assert.deepEqual(args(H).at(-1), ["session", "open", "--space", "spc1", "--session", "abcdef1234567890", "--json"]);
   const cites = await import("../hws-panel/cites.js");
-  cites.resumeSession("live0000aaaa", KEPT, "spc1");
-  assert.deepEqual(H.runs.at(-1), { name: "agent.focus", args: { terminal: "t13" } });
+  await cites.resumeSession("codex-id", KEPT, "spc1", "codex");
+  assert.deepEqual(args(H).at(-1), ["session", "open", "--space", "spc1", "--session", "codex-id", "--tool", "codex", "--json"]);
 });
 
 test("a commit cite copies the sha", async () => {
@@ -1334,7 +1334,7 @@ const TODOS = { space: "spb", workspace: "spc1", items: [
 test("the Tasks line counts open cards by column and shows the Board on click", async () => {
   const H = kept({}, { "todo list": TODOS });
   const m = await mount("hws-panel", {});
-  assert.deepEqual(args(H).find((a) => a[0] === "todo"), ["todo", "list", "--space", "spb", "--json"]);
+  assert.deepEqual(args(H).find((a) => a[0] === "todo"), ["todo", "list", "--space", "spb", "--counts", "--json"]);
   assert.match(m.text(), new RegExp(`${LINE}.*Tasks \\| 2 to do · 1 in progress · 1 waiting on you`));
   const before = H.overlays.length;
   await m.click("tasks-row");
@@ -1632,7 +1632,7 @@ test("a throwaway shows its Record and Promote, and reads no freshness", async (
   await m.click("open-scratch");
   assert.deepEqual(H.calls.at(-1), { command: "open", args: ["/state/workspaces/spc1/scratch"] });
   await m.click("session-aaaabbbbcccc");
-  assert.deepEqual(H.runs.at(-1), { name: "agent.focus", args: { terminal: "t13" } });
+  assert.deepEqual(args(H).at(-1), ["session", "open", "--space", "spc1", "--session", "aaaabbbbcccc", "--json"]);
 });
 
 test("a reopened throwaway shows the scratch folder its Keep moved", async () => {
@@ -2117,7 +2117,7 @@ test("the sidebar counts Waiting on you per Board and shares the map by space", 
     sharedValues: { "hws.tasks.waiting": 3 },
   });
   const m = await mount("hws-panel", { view: "sidebar" });
-  assert.deepEqual(args(H).filter((a) => a[0] === "todo"), [["todo", "list", "--space", "spb", "--json"], ["todo", "list", "--space", "spq", "--json"]]);
+  assert.deepEqual(args(H).filter((a) => a[0] === "todo"), [["todo", "list", "--space", "spb", "--counts", "--json"], ["todo", "list", "--space", "spq", "--counts", "--json"]]);
   const sets = () => H.sharedSets.filter((x) => x.key === "hws.tasks.waiting");
   assert.deepEqual(sets().at(-1).value, { spc1: 2, spb: 2, spc2: 0, spq: 0 });
   assert.match(m.text(), /Tasks \| 2/);
@@ -2651,4 +2651,29 @@ test("the move dialog in keep mode keeps the artifact in the picked workspace", 
   assert.match(d.text(), /Keep flow in a workspace/);
   await d.click("move-to-w1");
   assert.deepEqual(args(H).at(-1), ["artifact", "keep", "a1", "--workspace", "w1", "--json"]);
+});
+
+test("Related work follows a topic to a waiting card and back, showing a shared run once", async () => {
+  const node = (ref, title, links, fields = {}) => ({ ref, title, related: links.map((ref) => ({ ref, reason: "Includes" })), ...fields });
+  const context = [
+    node("topic:checkout", "Guest checkout", ["card:copy", "card:form"]),
+    node("card:copy", "Consent text", ["topic:checkout", "run:r"], { status: "waiting", detail: "Is email optional?" }),
+    node("card:form", "Guest form", ["topic:checkout", "run:r", "session:codex:cx"], { status: "done", detail: "Preview passed", archived: true, hasReport: true, at: 30 }),
+    node("run:r", "Design", ["card:copy", "card:form"]),
+    node("session:codex:cx", "Preview worker", ["card:form"], { id: "cx", tool: "codex" }),
+  ];
+  const H = kept({}, { agents: { agents: [{ session: "cx", tool: "codex", status: "ended", title: "Preview worker", activeAt: 10, alsoIn: [] }], context }, "session open": { terminal: "t12" } });
+  const m = await mount("hws-panel", {});
+  assert.equal(m.text().split("Needs you").length, 2);
+  assert.match(m.text(), /2 tasks · 1 done · 1 waiting · Is email optional/);
+  assert.doesNotMatch(m.text(), /Preview worker/);
+  await m.click("related-topic:checkout");
+  assert.match(m.text(), /Consent text.*Guest form.*Preview passed/);
+  await m.click("related-card:form");
+  await m.click("related-session:codex:cx");
+  assert.equal(args(H).some((a) => a[1] === "open"), false);
+  await m.click("related-open");
+  assert.deepEqual(args(H).at(-1), ["session", "open", "--space", "spc1", "--session", "cx", "--tool", "codex", "--json"]);
+  await m.click("related-back");
+  assert.match(m.text(), /View task/);
 });

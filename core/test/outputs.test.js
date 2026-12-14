@@ -101,7 +101,7 @@ test('a session registered without a folder uses the folder its program runs in'
 
 test('a session id that could leave the outputs folder binds nothing', (t) => {
   const box = sandbox(t);
-  box.json(['register', '--terminal', 't1', '--session', '../escape', '--folder', box.folder('w')]);
+  assert.equal(box.hws(['register', '--terminal', 't1', '--session', '../escape', '--folder', box.folder('w')]).code, 2);
   assert.equal(agentsOf(box, ['t1'])[0].session, null);
 });
 

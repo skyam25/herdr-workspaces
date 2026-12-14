@@ -148,7 +148,8 @@ beforeEach(() => {
   setTerminal(flipped());
 });
 
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+// A signal can end the hook while its last fake hc is still closing the log.
+afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
 
 describe("ask hook gate", () => {
   for (const [name, options] of [

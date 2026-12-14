@@ -257,6 +257,7 @@ async function main() {
 
   // A failed register only loses resume and Outputs, so the session still learns its workspace.
   // The folder tells Outputs where this session's outputs file lives.
+  const compact = input.source === "compact";
   const [, line] = await Promise.all([
     hws(["register", "--terminal", terminal, "--session", sessionId, "--folder", folder, "--json"]),
     hws(["current", "--line"]),
@@ -266,7 +267,7 @@ async function main() {
   // Outside one, the same round asks which workspace owns this folder. A failed current asks nothing.
   const outside = line === "" && Boolean(terminal);
   const [status, scan, log, match] = line
-    ? [...(await Promise.all([hws(["tidy", "status", "--json"]), hws(["artifact", "scan", "--json"]), hws(["decision", "list", "--json"])])).map(parse), null]
+    ? [...(await Promise.all([hws(["tidy", "status", "--json"]), compact ? null : hws(["artifact", "scan", "--json"]), hws(["decision", "list", "--json"])])).map(parse), null]
     : [null, null, null, outside ? parse(await hws(["space", "match", "--json"])) : null];
   const freshness = typeof status?.line === "string" ? status.line.trim() : "";
   const workspace = [line, placesSentence(status?.places ?? {}, folder), freshness];
@@ -286,7 +287,7 @@ async function main() {
     kept && NOTE_RULE,
     kept && RECALL,
     own("decisions") && DECISIONS,
-    kept && artifactsContext(scan),
+    kept && (compact ? "Use `hws context` for linked work and `hws artifact scan` for files." : artifactsContext(scan)),
     tasks && herdr && TASK_LIST,
     line && herdr && REVIEW,
     herdr && NOTE_EDITOR,

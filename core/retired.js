@@ -28,7 +28,7 @@ export function isStored(path) {
   return Boolean(path) && path.startsWith(join(stateRoot(), 'workspaces') + sep);
 }
 
-const sessionIds = (manifest) => [...new Set(manifest.terminals.map((item) => item.sessionId).filter(Boolean))];
+const sessionIds = (manifest) => [...new Set(manifest.terminals.filter((item) => item.tool !== 'codex').map((item) => item.sessionId).filter(Boolean))];
 
 // The transcript changes on every agent turn, so its age measures idle time.
 export function lastActiveAt(manifest) {
@@ -38,7 +38,7 @@ export function lastActiveAt(manifest) {
 
 // Returns what the user typed, or nothing for slash commands and injected context.
 export function typedPrompt(entry) {
-  if (entry.isMeta) return '';
+  if (entry.isMeta || entry.isCompactSummary || entry.isVisibleInTranscriptOnly) return '';
   const content = entry.message?.content;
   const blocks = Array.isArray(content) ? content.filter((block) => block.type === 'text').map((block) => block.text) : [content ?? ''];
   const text = blocks.join(' ');
@@ -67,10 +67,15 @@ function readTranscript(path) {
 }
 
 function sessionsOf(manifest) {
+  const codex = manifest.terminals.filter((item) => item.tool === 'codex' && item.sessionId);
+  const threads = [...new Set(codex.map((item) => item.sessionId))].map((sessionId) => ({
+    tool: 'codex', sessionId, title: 'Codex · ' + sessionId.slice(0, 8), lastPrompt: '', activeAt: null,
+  }));
   return sessionIds(manifest)
     .map((sessionId) => ({ sessionId, path: transcriptPath(manifest.folder, sessionId) }))
     .filter(({ path }) => existsSync(path))
     .map(({ sessionId, path }) => ({ sessionId, activeAt: modifiedAt(path), ...readTranscript(path) }))
+    .concat(threads)
     .sort((a, b) => b.activeAt - a.activeAt);
 }
 

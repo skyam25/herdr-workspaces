@@ -33,6 +33,9 @@ if (command === 'ls') {
 
 // Every run starts t90, so an ended t90 is live again.
 if (command === 'run') {
+  if (state.runDelay) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, state.runDelay);
+  if (state.runFails) process.exit(1);
+  if (state.runUnknown) process.exit(0);
   if (state.hc?.t90 === 'missing') {
     delete state.hc.t90;
     writeFileSync(process.env.FAKE_STATE, JSON.stringify(state));

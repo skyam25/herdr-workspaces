@@ -360,10 +360,10 @@ export function resume(flags) {
 
   const resumed = [];
   const failed = [];
-  for (const { terminal, sessionId } of manifest.terminals) {
+  for (const { terminal, sessionId, tool = 'claude' } of manifest.terminals) {
     if (!sessionId || !findTerminal(live, terminal) || !isIdleShell(terminalInfo(terminal))) continue;
     try {
-      sendText(terminal, resumeArgv({ tool: 'claude', id: sessionId }).join(' '));
+      sendText(terminal, resumeArgv({ tool, id: sessionId }).join(' '));
       resumed.push({ terminal, sessionId });
     } catch (error) {
       failed.push({ terminal, sessionId, error: error.message });

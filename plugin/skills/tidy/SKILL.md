@@ -76,9 +76,11 @@ If you cannot ask, register nothing and read the candidates whose titles bear on
 | `since.sessions` | Run `hws session read ID`, which prints the conversation by turn and the files each turn wrote. Never parse the JSONL at `transcript` yourself. Add `--tools` to see every tool call, such as the link of a web document a turn made. For a long session, read the last turns first with `--turns A-B`, where decisions land, then read back far enough to learn what they replaced |
 | `since.artifacts` | The file at `path`. A bundle folder holds `prompt.md`, and `comments.md` when someone commented. An item with `type` `note` is a written note, so weigh it like one of the person's own documents |
 | `since.commits` | `subject` first. Run `git -C <folder> show --stat <sha>` when the subject is not enough |
-| `since.cards` | `notes`, `note`, `report` and `replies` are inline. A Done card's `report` says what happened |
+| `since.cards` | `notes`, `note`, `report` and `replies` are inline. A Done card's `report` says what happened. Group by `run` and saved session when present. Read each relevant conversation once, even when several cards share it. Follow `hws context --ref card:ID` for linked decisions and outputs |
 
 Read the whole current note when `current.exists` is true. Read only what you need to decide what is true now. You are not writing a log.
+
+Keep existing `[topic:slug]` and `[decision:D-001]` links with the facts they support. Use the same topic slug across related work. Never assume that all cards handled by one agent are about the same subject.
 
 Each artifact needs the reader that fits it.
 
@@ -161,7 +163,7 @@ The note has five fixed headings, in this order.
 - Say only what is true now. Never write "previously", "no longer" or "we used to". The log and history hold the past.
 - Start each decision line with the date it was made, `YYYY-MM-DD`.
 - Keep the dated lines agents added during sessions when they still hold. Drop a decision once a later one replaces it.
-- Point a kept line at another source when this pass supersedes the artifact it cites. There is no cite for a decision id, so cite the decision's own source.
+- Point a kept line at another source when this pass supersedes the artifact it cites. Use [decision:D-001] for an existing decision and include its evidence. Preserve topic links across rewrites. A topic alone is not evidence.
 - Build Next from `live.cards` and what the stream says comes next.
 - Move finished items out of Next. Drop Now lines that stopped being true. Drop an open question once it is answered.
 - Add nothing the stream does not support.
@@ -170,6 +172,8 @@ The note has five fixed headings, in this order.
 
 | Cite | Points at |
 |---|---|
+| `[topic:slug]` | A line of work spanning tasks, decisions and sessions |
+| `[decision:D-001]` | A specific choice in the decision log |
 | `[card:ID]` | A card on the task list |
 | `[session:ID]` | A session id from `since.sessions`, or one the note already cites |
 | `[commit:SHA]` | A short commit sha |

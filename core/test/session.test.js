@@ -9,6 +9,8 @@ const says = (text) => ({ type: 'text', text });
 const uses = (name, input) => ({ type: 'tool_use', name, input });
 
 const TALK = [
+  you('a generated summary', { isCompactSummary: true }),
+  you('hidden text', { isVisibleInTranscriptOnly: true }),
   you('How should managers see an absence?'),
   claude(says('Show dates and hours only.')),
   claude(uses('Bash', { command: 'ls -la' }), uses('Write', { file_path: '/w/brief.md' })),
@@ -86,6 +88,8 @@ test('session search finds the turns that hold every word, in this workspace onl
   box.transcript(sibling, 'feed-1', { users: [you('Which carrier pilots?'), claude(says('Hartford, and managers see hours.'))] });
 
   const { matches, more, query } = search(box, manifest, ['Managers', 'hours']);
+  assert.deepEqual(search(box, manifest, ['generated', 'summary']).matches, []);
+  assert.deepEqual(search(box, manifest, ['hidden', 'text']).matches, []);
   assert.deepEqual(query, ['managers', 'hours']);
   assert.equal(more, 0);
   assert.deepEqual(matches.map(({ session, turn, role }) => ({ session, turn, role })), [{ session: 'talk-1', turn: 1, role: 'you' }]);

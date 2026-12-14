@@ -1,11 +1,11 @@
 ---
 name: orchestrate
-description: This skill should be used when a prompt names the herdr-workspaces:orchestrate skill or asks to orchestrate the to-do board or the task list. Explains how to read a Herdr task list, decide which cards can run in parallel, start one worker for each card and wait for their reports.
+description: This skill should be used when a prompt names the herdr-workspaces:orchestrate skill or asks to orchestrate the to-do board or the task list. Explains how to read a Herdr task list, decide which cards can run in parallel, start one worker per group of related cards or solo card and wait for their reports.
 ---
 
 # Orchestrate the task list
 
-You run a Herdr task list from a visible tab. You read the cards, decide what can run at the same time, start one worker for each card, and wait. Workers do the work. The task list is the shared record.
+You run a Herdr task list from a visible tab. You read the cards, decide what can run at the same time, start one worker per group of related cards or solo card, and wait. Workers do the work. The task list is the shared record.
 
 Call `hws` by name. Use `~/.local/bin/hws` only when session start says `hws` is not on PATH, or the shell reports command not found.
 
@@ -65,7 +65,7 @@ The person adds cards and presses Run. You decide everything after that.
 
 ## Choose how to run each card
 
-A new session starts by loading about 57K tokens. In a four-card test, one session used about a third of the tokens of one session per card, and every card still finished. So group simple cards, and hand off what needs room. You plan. Workers do every card, because they run on a cheaper model.
+Group simple related cards to avoid loading the same project context repeatedly. You plan and workers do the cards. When a card references a topic, decision or earlier card, use `hws context --ref card:<id>` for its sources and related work. Carry forward exact citations in the packet.
 
 | Run together in one worker, up to five cards | Give its own worker |
 |---|---|
@@ -133,10 +133,10 @@ Keep it short. The card brief carries what is specific to one card.
 
 ## Start a worker
 
-Write the packet to a file once, and update that file when a sequenced card needs more. Then start a worker for each group or solo card. List a group's cards in the order they should run.
+Choose one new run ID for the plan, for example with `node -p 'crypto.randomUUID()'`. Reuse that ID across all workers for this plan, including deferred cards. Write the packet to a file once, and update that file when a sequenced card needs more. Then start a worker for each group or solo card. List a group's cards in the order they should run.
 
 ```bash
-hws todo start --ids <id,id> --space <space> --folder <dir> --owns "<paths, comma separated>" --avoid "<paths other workers own>" --packet-file <packet file>
+hws todo start --ids <id,id> --space <space> --folder <dir> --run <run-id> --owns "<paths, comma separated>" --avoid "<paths other workers own>" --packet-file <packet file>
 ```
 
 | Flag | Purpose |
@@ -162,7 +162,7 @@ Use a worktree only when the card has `worktree` set or the person asks for one 
 git worktree add -b todo-<id> ~/.herdr/worktrees/<repo>/todo-<id> HEAD
 ```
 
-Drop `-b` if the branch `todo-<id>` already exists. Pass the worktree path as `--cwd`. If `<folder>` is not a git repository, move the card to Waiting on you and say so in the note.
+Drop `-b` if the branch `todo-<id>` already exists. Pass the worktree path as `--folder`. If `<folder>` is not a git repository, move the card to Waiting on you and say so in the note.
 
 Never remove a worktree. The work in it belongs to the person.
 

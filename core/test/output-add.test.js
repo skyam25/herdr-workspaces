@@ -164,3 +164,18 @@ test('a declared draft, side file or note is never tracked, and neither is anyth
   box.json(['register', '--terminal', 't77', '--session', 's2', '--folder', folder]);
   assert.equal(add(box, folder, ['--title', 'A', '--path', 'a.md', '--status', 'ready'], { HC_TERMINAL_ID: 't77' }).data.artifact, null);
 });
+
+test('declared work retains its distinct sources and ignores an unrelated inherited Codex id', (t) => {
+  const box = sandbox(t);
+  const { manifest, env, terminal } = keptWorkspace(box);
+  const args = ['--title', 'Guide', '--url', 'https://example.org/guide'];
+  const declare = (id) => add(box, manifest.folder, args, { ...env, CODEX_THREAD_ID: id });
+  assert.equal(declare('inherited').data.session, 's1');
+  box.json(['register', '--terminal', terminal, '--tool', 'codex', '--session', 'cx', '--folder', manifest.folder]);
+  assert.equal(declare('cx').data.session, 'cx');
+  assert.equal(declare('cx').code, 0);
+  const [a] = box.manifest(manifest.id).artifacts;
+  assert.deepEqual(a.sessions, [{ tool: 'claude', id: 's1' }, { tool: 'codex', id: 'cx' }]);
+  const refs = box.json(['context', '--workspace', manifest.id, '--ref', 'artifact:' + a.id]).entries.map((x) => x.ref);
+  assert.deepEqual(refs, ['artifact:' + a.id, 'session:claude:s1', 'session:codex:cx']);
+});

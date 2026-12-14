@@ -401,3 +401,18 @@ test('a recent record stays', (t) => {
   box.json(['prune']);
   assert.ok(existsSync(retiredFile(box, manifest.id)));
 });
+
+test('a registered Codex throwaway can be found and reopened without a Claude transcript', (t) => {
+  const box = sandbox(t);
+  const m = box.throwaway();
+  box.json(['register', '--tool', 'codex', '--terminal', m.terminals[0].terminal, '--session', 'checkout-1', '--folder', m.folder]);
+  box.age(m.id, 30);
+  box.setState({ selected: 'sp-elsewhere' });
+  box.json(['prune']);
+  assert.equal(box.json(['find'])[0].sessions[0].tool, 'codex');
+  box.clearCalls();
+  const reopened = box.json(['reopen', m.id]);
+  assert.equal(reopened.terminals[0].tool, 'codex');
+  const opened = box.actions().find((call) => call[2] === 'space.new');
+  assert.equal(opened[opened.indexOf('--argv') + 1], JSON.stringify(['codex', 'resume', '--no-daemon', 'checkout-1']));
+});
