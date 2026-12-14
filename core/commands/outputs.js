@@ -68,11 +68,16 @@ const kindOf = (ref) => KIND_BY_EXTENSION[extensionOf(ref)] ?? 'other';
 function declaringSession() {
   const terminal = process.env.HC_TERMINAL_ID;
   const registered = terminal ? registeredSession(terminal) : null;
-  const id = process.env.CLAUDE_CODE_SESSION_ID || registered?.id;
-  if (!id) throw new UsageError('run this from a Claude session, or in a Herdr terminal whose session is registered');
+  const claude = process.env.CLAUDE_CODE_SESSION_ID;
+  const codex = process.env.CODEX_THREAD_ID;
+  // A child can inherit the other provider's environment. Follow this
+  // terminal's registration when present, then its own provider's variable.
+  const tool = registered ? registered.tool ?? 'claude' : claude ? 'claude' : 'codex';
+  const id = (tool === 'codex' ? codex : claude) || registered?.id;
+  if (!id) throw new UsageError('run this from a Claude or Codex session, or in a Herdr terminal whose session is registered');
   if (!safeId(id)) throw new HwsError(`session id ${id} cannot name a file`);
   const folder = registered?.id === id && registered.folder ? registered.folder : process.cwd();
-  return { id, folder };
+  return { id, folder, tool };
 }
 
 const isFilePath = (raw) => !/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/[\u0000-\u001f\u007f]/.test(raw);
@@ -183,14 +188,14 @@ function isWork(manifest, file) {
 
 // A kept workspace tracks what its agent declares, so the panel and the tidy pass see the deliverable.
 // A file is tracked once it exists. Tracking never fails the declaration.
-function trackOutput(folder, output) {
+function trackOutput(folder, output, id, tool) {
   try {
     const manifest = callerWorkspace();
     if (!manifest) return null;
     const ready = output.status === 'ready';
     const file = output.url ? null : realOf(join(folder, output.ref));
     if (file && (!existsSync(file) || !isWork(manifest, file))) return null;
-    const artifact = trackDeclared(manifest, { file, url: output.url, title: output.title, ready });
+    const artifact = trackDeclared(manifest, { file, session: { tool, id }, url: output.url, title: output.title, ready });
     return artifact && { manifest, artifact };
   } catch {
     return null;
@@ -198,10 +203,10 @@ function trackOutput(folder, output) {
 }
 
 export function outputAdd(flags) {
-  const { id, folder } = declaringSession();
+  const { id, folder, tool } = declaringSession();
   const request = declaration(flags, folder);
   const { file, output } = recordOutput(folder, id, request.ref, (list) => upsertDeclared(list, request, Date.now()));
-  const tracked = trackOutput(folder, output);
+  const tracked = trackOutput(folder, output, id, tool);
   const lines = [declaredText(output, folder), ...(tracked ? [`${tracked.manifest.name} tracks it as artifact ${tracked.artifact.id}.`] : [])];
   return { data: { session: id, folder, file, output, artifact: tracked?.artifact.id ?? null }, text: lines.join('\n') };
 }

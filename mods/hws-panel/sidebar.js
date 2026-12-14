@@ -131,8 +131,8 @@ async function loose() {
 async function waitingOf(workspace) {
   if (!workspace.board) return 0;
   try {
-    const list = await hws(["todo", "list", "--space", workspace.board.space]);
-    return (list?.items ?? []).filter((x) => !x.archived && x.column === "waiting").length;
+    const list = await hws(["todo", "list", "--space", workspace.board.space, "--counts"]);
+    return list?.counts?.waiting ?? (list?.items ?? []).filter((x) => !x.archived && x.column === "waiting").length;
   } catch {
     return 0;
   }

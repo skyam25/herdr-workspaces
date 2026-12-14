@@ -1,6 +1,35 @@
 # Next steps
 
-Handoff updated December 13, 2026. See the [README](../README.md) for setup, [guide](GUIDE.md) for workflows and [contract](CONTRACT.md) for interfaces.
+Handoff updated December 14, 2026. See the [README](../README.md) for setup, [guide](GUIDE.md) for workflows and [contract](CONTRACT.md) for interfaces.
+
+## Portable installation
+
+December 14, 2026 on Apple silicon, macOS 27.2.1, Node 26.15.0. All three [opt-in installation tests](../core/test/codex-registration.test.js) passed with separate home directories, including a checkout with spaces and shell punctuation. The [mod suite](../mods/test/) passed 597 tests. During a concurrent run, [the SIGTERM test](../plugin/tests/ask-hook.test.mjs) passed its assertions but teardown hit ENOTEMPTY when the final fake hc wrote its log. Added bounded retries to the test cleanup. On rerun, all 153 [plugin tests](../plugin/tests/) passed and 669 [CLI tests](../core/test/) passed with one Linux-only Trash check skipped. No live credentials, existing hooks or trust settings were used for setup tests.
+
+## Local rollout and smoke checks
+
+December 14, 2026 on macOS 27.2.1, Node 26.15.0, Herdr 0.1.21, hc 0.1.23 and Codex CLI 0.177.4. The [installer](../mods/install.sh) updated ten files across three mods. All 13 installed mods passed their native check with reload warnings about timers and pending tasks. The running window reported zero errors and kept the hws layout. All 103 source files across the three mods matched. The [CLI suite](../core/test/) passed 666 checks with one Linux-only skip, plus the new [Codex registration integration test](../core/test/codex-registration.test.js).
+
+The installed Codex hook command registered two mock terminals in one folder, skipped an outside start and a child, and preserved both identities on resume and compaction. The installed CLI selected the expected mock terminal. With 200 synthetic tasks, including 50 reports of 4,000 characters, the full task list returned 247,645 bytes and the counts response returned 110 bytes. All four totals and all 200 topic links matched. This measures response size only. Tested the [hook](../plugin/hooks/codex-start.mjs) directly with simulated events and an isolated workspace. After the sandboxed check could not start, Codex `hooks/list` outside the sandbox confirmed the user-level SessionStart hook was enabled and untrusted. Automatic dispatch awaits [personal review in /hooks](https://developers.openai.com/codex/hooks/). No live provider messages were sent and no existing agent was restarted.
+
+## Linked work and condensed chat
+
+December 14, 2026 on Apple silicon, macOS 27.2.1, Node 26.15.0, Herdr 0.1.21, hc 0.1.23 and Codex CLI 0.177.4. The [worked example](LINKED-WORK.md) covers task and decision citations, worker runs and the optional Codex hook.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| CLI | 666 passed, Linux-only Trash check skipped | [Overlapping dispatch, delivery and resume](../core/test/todo.test.js), [workspace boundaries, direct links and ambiguous IDs](../core/test/context.test.js), [session recall](../core/test/session.test.js), [output sources](../core/test/output-add.test.js) |
+| Mods | 597 passed | [Panel navigation](../mods/test/simulate.test.mjs), [14 chat items to three expandable sections and back](../mods/test/condensed.test.mjs), [task dialog](../mods/test/work.test.mjs) |
+| Plugin | 153 passed | [Claude compact and optional Codex start hooks](../plugin/tests/plugin.test.mjs) |
+| Native checks | Three changed mods passed. All 93 [forced states and controls](../mods/test/forced-check.mjs) behaved as expected, including the new list and detail views | [Panel](../mods/hws-panel/sections.js), [Tasks and Outputs](../mods/hws-work/main.js), [Chat](../mods/hws-chat/main.js) |
+
+Initial failures exposed inherited session variables, invalid fixture headers and outdated command and placeholder assertions. Corrected those and reran. The sandbox blocked private pasteboard and process tests and stalled a native check. Stopped the stalled validation after the checks passed outside the sandbox. Herdr emitted reload warnings about pending timers and async work. The forced-state harness removed its generated test copies.
+
+Tests used synthetic projects, mock terminals and hook inputs. No live provider messages, hook installation, GUI interaction, deployment or performance benchmarks. Claude CLI and local transcripts were unavailable. The separate Surface editor suite was not run. Check actual provider registration and pane focus in a disposable live workspace before release.
+
+## Workspace and chat review
+
+On macOS 27.2.1, Apple silicon and Node 26.15.0, all 408 panel and Tasks simulations passed. Separate in-memory probes reproduced duplicate worker starts and resumes, a task reply targeting a shell, a Codex link opening Claude and a generated summary appearing as a user turn. See the [review and evidence](WORKSPACE-CHAT-REVIEW.md) for scenarios, archived workspace patterns and proposed fixes. No runtime changes. Live sessions and window behavior remain untested. Claude CLI and local Claude transcripts were unavailable.
 
 ## Release checks for v0.5.22
 

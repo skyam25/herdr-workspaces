@@ -8,6 +8,7 @@ import { listManifests, updateManifest } from '../manifest.js';
 import { expandFolder, transcriptPath } from '../paths.js';
 import { modifiedAt } from '../retired.js';
 import { requireFlag, resolveWorkspace } from '../resolve.js';
+import { contextOf } from './context.js';
 import { sessionTitle } from './tidy.js';
 
 const FOLDER_SCAN_BYTES = 256 * 1024;
@@ -16,7 +17,8 @@ const FOLDER_SCAN_BYTES = 256 * 1024;
 function membership() {
   const found = new Map();
   for (const manifest of listManifests()) {
-    for (const { session } of workspaceAgents(manifest)) {
+    for (const entry of workspaceAgents(manifest)) {
+      const session = (entry.tool ?? 'claude') + ':' + entry.session;
       if (!found.has(session)) found.set(session, []);
       found.get(session).push({ id: manifest.id, name: manifest.name });
     }
@@ -26,27 +28,27 @@ function membership() {
 
 // A session is active while its terminal still runs it. One listing finds the live terminals,
 // so a long log of ended sessions costs one call.
-function activeSessions(agents) {
+function activeSessions(agents, terminals) {
   const active = new Set();
-  const known = new Set(agents.map((item) => item.terminal).filter(Boolean));
+  const known = new Set([...agents, ...terminals].map((item) => item.terminal).filter(Boolean));
   if (known.size === 0) return active;
   const live = listLocalTerminals().map((item) => item.address).filter((terminal) => known.has(terminal));
   for (const terminal of live) {
     const running = sessionOfTerminal(terminal);
-    if (running) active.add(running.id);
+    if (running) active.add(running.tool + ':' + running.id);
   }
   return active;
 }
 
 function describe(manifest, agent, active, members) {
   const transcript = agentTranscript(manifest, agent);
-  const found = existsSync(transcript);
+  const found = agent.tool !== 'codex' && existsSync(transcript);
   return {
     ...agent,
     title: found ? sessionTitle(transcript) : null,
     activeAt: found ? modifiedAt(transcript) : null,
-    status: active.has(agent.session) ? 'active' : 'ended',
-    alsoIn: (members.get(agent.session) ?? []).filter((item) => item.id !== manifest.id),
+    status: active.has((agent.tool ?? 'claude') + ':' + agent.session) ? 'active' : 'ended',
+    alsoIn: (members.get((agent.tool ?? 'claude') + ':' + agent.session) ?? []).filter((item) => item.id !== manifest.id),
   };
 }
 
@@ -67,7 +69,9 @@ function line(agent) {
 }
 
 function sessionWorkspaces(session) {
-  const workspaces = membership().get(session) ?? [];
+  const members = membership();
+  const both = ['claude', 'codex'].flatMap((tool) => members.get(tool + ':' + session) ?? []);
+  const workspaces = [...new Map(both.map((item) => [item.id, item])).values()];
   const text = workspaces.length > 0 ? workspaces.map((item) => `${item.id}\t${item.name}`).join('\n') : `no workspace logs ${session}`;
   return { data: { session, workspaces }, text };
 }
@@ -77,12 +81,20 @@ export function agentsList(flags) {
   if (flags.session) return sessionWorkspaces(flags.session);
   const manifest = resolveWorkspace(flags);
   const agents = workspaceAgents(manifest);
-  const active = activeSessions(agents);
+  const active = activeSessions(agents, manifest.terminals);
   const members = membership();
   const described = agents
     .map((agent) => describe(manifest, agent, active, members))
     .sort((a, b) => (a.status === b.status ? (b.activeAt ?? 0) - (a.activeAt ?? 0) : a.status === 'active' ? -1 : 1));
-  return { data: { workspace: manifest.id, agents: described }, text: described.map(line).join('\n') };
+  const data = { workspace: manifest.id, agents: described };
+  if (flags.context) {
+    try {
+      data.context = contextOf(manifest, described).entries;
+    } catch (error) {
+      data.contextError = error.message;
+    }
+  }
+  return { data, text: described.map(line).join('\n') };
 }
 
 // Claude writes the session's working folder on its transcript lines.

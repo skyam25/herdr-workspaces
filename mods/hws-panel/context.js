@@ -40,7 +40,7 @@ export const BACKLOG_ROWS = 8;
 
 export const agentName = (agent) => agent?.program?.name ?? agent?.app ?? "Agent";
 
-const CITE = /\[(card|session|commit|artifact|file):([^\]\s]+)\]/g;
+const CITE = /\[(card|session|commit|artifact|file|topic|decision):([^\]\s]+)\]/g;
 
 export function ago(ms) {
   const minutes = Math.floor(Math.max(0, ms) / 60000);
@@ -171,6 +171,7 @@ export function linkCite(url, notePath) {
 }
 
 export function citeLabel(cite, workspace) {
+  if (cite.kind === "topic" || cite.kind === "decision") return cite.value;
   if (cite.kind === "commit") return cite.value.slice(0, 7);
   if (cite.kind === "session") return `session ${cite.value.slice(0, 8)}`;
   if (cite.kind === "card") return `card ${cite.value}`;

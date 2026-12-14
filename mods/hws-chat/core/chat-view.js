@@ -426,3 +426,36 @@ export function subagentsOf(terms, addr, now = Date.now()) {
   }
   return out.sort((a, b) => a.at - b.at);
 }
+
+// A worker starts with the same instructions every time. Only the title
+// belongs in the preview. Opening the row reveals the original prompt.
+export function taskPreview(text) {
+  if (!/^You are a worker on /.test(text ?? "")) return null;
+  return text.split("\nRun packet:")[0].match(/^Title: (.+)$/m)?.[1] ?? null;
+}
+
+// Fold only an uninterrupted stretch of identified progress and completed
+// calls before an explicit final answer. Keep all source items for Find.
+export function condensedActivity(items, opened, query) {
+  if (query || !items.length) return items;
+  const out = [];
+  let from = 0;
+  for (let i = 0; i < items.length; i++) {
+    const x = items[i];
+    if (x.kind === "tools" && x.steps.every((s) => s.out != null && !s.failed && !s.helper)) continue;
+    if (x.kind === "agent" && x.phase === "commentary" && !/[?？]|\b(error|failed|interrupted|denied|blocked|approval|aborted)\b/i.test(x.text)) continue;
+    const group = items.slice(from, i);
+    const updates = group.filter((r) => r.kind === "agent").length;
+    if (x.kind === "agent" && x.phase === "final_answer" && updates && group.length >= 3) {
+      const id = "activity-" + group[0].id;
+      const steps = group.reduce((n, r) => n + (r.steps?.length ?? 0), 0);
+      const label = [updates + (updates === 1 ? " update" : " updates"), steps && steps + (steps === 1 ? " action" : " actions")].filter(Boolean).join(" · ");
+      out.push({ kind: "brief", id, at: group[0].at, activity: true, bare: true, label });
+      if (opened.has(id)) out.push(...group);
+    } else out.push(...group);
+    out.push(x);
+    from = i + 1;
+  }
+  out.push(...items.slice(from));
+  return out;
+}

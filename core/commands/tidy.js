@@ -111,7 +111,7 @@ export function sessionTitle(path) {
 
 function trackedSessions(manifest) {
   return workspaceAgents(manifest)
-    .filter((item) => item.role !== TIDY_ROLE)
+    .filter((item) => item.role !== TIDY_ROLE && item.tool !== 'codex')
     .map((item) => ({ id: item.session, transcript: agentTranscript(manifest, item) }))
     .map((item) => ({ ...item, modifiedAt: modifiedAt(item.transcript) }))
     .filter((item) => item.modifiedAt !== null);
@@ -205,7 +205,7 @@ function doneCards(manifest) {
   }
   return todos.items
     .filter((item) => item.column === 'done' && !item.archived)
-    .map(({ id, title, notes, note, report, replies, updatedAt }) => ({ id, title, notes: notes ?? '', note, report, replies, updatedAt: updatedAt ?? null }));
+    .map(({ id, title, notes, note, report, replies, updatedAt, session, run }) => ({ id, title, ...(session ? { session: { tool: session.tool, id: session.id } } : {}), ...(run ? { run } : {}), notes: notes ?? '', note, report, replies, updatedAt: updatedAt ?? null }));
 }
 
 // The work still ahead, which feeds Next.

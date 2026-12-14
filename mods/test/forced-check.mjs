@@ -44,6 +44,10 @@ const CONTEXT = {
     ],
   },
 };
+const RELATED = { workspaceId: "spc1", agents: [], entries: [
+  { ref: "topic:checkout", title: "Guest checkout", related: [{ ref: "card:copy", reason: "Includes" }] },
+  { ref: "card:copy", title: "Consent", detail: "Is email optional?", status: "waiting", related: [{ ref: "topic:checkout", reason: "Topic" }] },
+] };
 const UNAVAILABLE = { workspaceId: "spc1", status: null, statusProblem: "unknown command tidy", line: "", currentPath: "/w/CURRENT.md", current: null };
 const RECORD = { workspaceId: "spc1", scratch: "/state/workspaces/spc1/scratch", scratchExists: true };
 const withSession = { ...MANIFEST, terminals: [{ terminal: "t13", tabId: "tb1", sessionId: "aaaabbbbcccc", role: "planner" }], artifacts: [{ ...MANIFEST.artifacts[0], status: "superseded" }, MANIFEST.artifacts[1]] };
@@ -188,6 +192,8 @@ const VARIANTS = [
   { mod: "hws-panel", name: "panel-outside-one", props: {}, header: LIVE_HEADER, patch: (s) => live(s).replace("this.manifests = [__MANIFEST];", "this.manifests = [];").replace("this.match = null;", 'this.match = { spaceId: "spc1", candidates: [{ id: "w1", name: "checkout", folder: "/w", home: null }] };') },
   { mod: "hws-panel", name: "panel-problem", props: {}, header: LIVE_HEADER, patch: (s) => live(s).replace("this.problem = null;", 'this.problem = "hws failed";') },
   { mod: "hws-panel", name: "panel-kept", props: {}, header: LIVE_HEADER, patch: keptPanel(CONTEXT, 'this.tasks = { workspaceId: "spc1", counts: { todo: 2, doing: 1, waiting: 1 } };') },
+  { mod: "hws-panel", name: "panel-related", props: {}, header: LIVE_HEADER, patch: keptPanel(CONTEXT, `this.agentLog = ${JSON.stringify(RELATED)};`) },
+  { mod: "hws-panel", name: "panel-related-detail", props: {}, header: LIVE_HEADER, patch: keptPanel(CONTEXT, `this.agentLog = ${JSON.stringify(RELATED)}; this.contextTrail = ["card:copy"];`) },
   { mod: "hws-panel", name: "panel-kept-agents", props: {}, header: LIVE_HEADER, patch: keptPanel(CONTEXT, `this.agentLog = ${JSON.stringify({ workspaceId: "spc1", agents: [
     { session: "a1111111", status: "active", title: "Plan the receipts flow", activeAt: 1_794_000_000_000, folder: "/w", alsoIn: [], role: null },
     { session: "b2222222", status: "ended", title: "Tidy the note\nwith a second line", activeAt: 1_793_990_000_000, folder: "/w", alsoIn: [{ id: "spz", name: "billing" }], role: "tidy" },

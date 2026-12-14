@@ -210,7 +210,7 @@ export class TodoForm extends DialogForm {
     this.owner = "unassigned";
     this.worktree = false;
     this.title = this.track("title", InputState.new({ placeholder: "What needs doing?" }), (cx) => this.save(cx));
-    this.notes = this.track("notes", TextareaState.new({ placeholder: "Add details for the agent (optional)" }));
+    this.notes = this.track("notes", TextareaState.new({ placeholder: "Add details or link related tasks with [topic:guest-checkout]" }));
     this.replyBox = this.track("reply", InputState.new({ placeholder: "Reply to this session" }), (cx) => this.reply(cx));
     this.title.focus();
     cx.timer.after(600, () => this.firstField().focus());

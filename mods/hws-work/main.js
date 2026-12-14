@@ -120,7 +120,7 @@ export default class Work extends View {
       this.members = [];
       return;
     }
-    const listed = await hws(["todo", "list", "--space", space.id]).catch(() => null);
+    const listed = await hws(["todo", "list", "--space", space.id, "--counts"]).catch(() => null);
     this.members = listed?.spaces ?? [];
   }
 

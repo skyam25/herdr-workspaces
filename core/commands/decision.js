@@ -28,11 +28,15 @@ export function decisionLog(manifest) {
   return { path: path.endsWith('.md') ? path : join(path, LOG_FILE), writer };
 }
 
-function parseLog(text) {
+function parseLog(text, details = false) {
   const entries = [];
   for (const line of text.split('\n')) {
     const heading = HEADING.exec(line);
     if (heading) entries.push({ id: heading[1], decidedAt: heading[2], title: heading[3], replacedBy: null });
+    if (details && entries.length && !heading) {
+      const entry = entries.at(-1);
+      entry.body = (entry.body ?? '') + line + '\n';
+    }
     const replaced = REPLACED_BY.exec(line);
     if (replaced && entries.length > 0) entries.at(-1).replacedBy = replaced[1];
   }
@@ -42,9 +46,9 @@ function parseLog(text) {
 const readLogText = (path) => (path && existsSync(path) ? readFileSync(path, 'utf8') : '');
 
 // Another tool's log has its own format, so hws reports its path and no entries.
-export function readDecisions(manifest) {
+export function readDecisions(manifest, { details = false } = {}) {
   const { path, writer } = decisionLog(manifest);
-  const decisions = isForeign(writer) ? [] : parseLog(readLogText(path));
+  const decisions = isForeign(writer) ? [] : parseLog(readLogText(path), details);
   return { path, writer, decisions };
 }
 

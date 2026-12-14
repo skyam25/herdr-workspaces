@@ -10,9 +10,9 @@ const RETRY_MS = 10;
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
 
 // A crashed holder leaves its directory behind, so old locks are cleared.
-function clearIfStale(dir) {
+function clearIfStale(dir, staleMs) {
   try {
-    if (Date.now() - statSync(dir).mtimeMs < STALE_MS) return;
+    if (Date.now() - statSync(dir).mtimeMs < staleMs) return;
     const tomb = `${dir}.stale.${process.pid}`;
     renameSync(dir, tomb);
     rmSync(tomb, { recursive: true, force: true });
@@ -21,7 +21,7 @@ function clearIfStale(dir) {
   }
 }
 
-function acquire(dir) {
+function acquire(dir, staleMs) {
   const deadline = Date.now() + WAIT_MS;
   for (;;) {
     try {
@@ -30,16 +30,16 @@ function acquire(dir) {
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
     }
-    clearIfStale(dir);
+    clearIfStale(dir, staleMs);
     if (Date.now() > deadline) throw new HwsError(`timed out waiting for lock ${dir}`);
     Atomics.wait(sleeper, 0, 0, RETRY_MS + Math.random() * RETRY_MS);
   }
 }
 
-export function withLock(name, fn) {
+export function withLock(name, fn, staleMs = STALE_MS) {
   const dir = lockDir(name);
   mkdirSync(dirname(dir), { recursive: true });
-  acquire(dir);
+  acquire(dir, staleMs);
   try {
     return fn();
   } finally {

@@ -9,8 +9,10 @@ const TOOLS = {
     reportsByHook: true,
   },
   codex: {
-    startArgv: ({ model, effort }) => ['codex', '-m', model, '-c', `model_reasoning_effort="${effort}"`],
-    resumeArgv: ({ id }) => ['codex', 'resume', id],
+    // A shared server can inherit a different terminal's HC_TERMINAL_ID.
+    // Match Herdr Chat, including the subcommand position used by freshArgv.
+    startArgv: ({ model, effort }) => ['codex', '--no-daemon', '-m', model, '-c', `model_reasoning_effort="${effort}"`],
+    resumeArgv: ({ id }) => ['codex', 'resume', '--no-daemon', id],
     sessionFlag: null,
     reportsByHook: false,
   },

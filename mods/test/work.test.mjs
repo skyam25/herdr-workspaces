@@ -1757,7 +1757,7 @@ test("Tab moves from the reply through the title and notes and back", async () =
     m.view.form.focusedField = field;
     await m.key("tab");
   }
-  assert.deepEqual(H.focusCalls, ["What needs doing?", "Add details for the agent (optional)", REPLY_PLACEHOLDER]);
+  assert.deepEqual(H.focusCalls, ["What needs doing?", "Add details or link related tasks with [topic:guest-checkout]", REPLY_PLACEHOLDER]);
 });
 
 test("a waiting card with no note still offers Reply", async () => {

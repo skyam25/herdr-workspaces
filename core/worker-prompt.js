@@ -34,7 +34,7 @@ ${cardBlock(items)}
 Run packet:
 ${packet.trim() || 'none'}
 
-Start from the notes and the packet. Read further only when they run out, and say why in your next note.
+Start from the notes and the packet. For linked work, use hws context --space ${space} --ref card:<card id>. Preserve exact [topic:slug], [decision:D-001] and [artifact:ID] links when relevant. Read further only when they run out, and say why in your next note.
 
 You own these files, and you may create or change only these:
 ${list(owns)}

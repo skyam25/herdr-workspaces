@@ -40,12 +40,19 @@ Run `hws place notes` or `hws place artifacts` from a workspace terminal to find
 - A temporary delivery stays while its owner terminal is live. For an unsaved draft, the window or pane must also close before the countdown starts. The first eligible prune starts a seven-day clock by default. A later prune moves expired work to the Trash. The [lifetime rules](CONTRACT.md#lifetime) cover exceptions and the `recentDays` setting.
 - **Archive** keeps a workspace's tasks, artifacts and session records. Use **Archived** in the sidebar or **Find past work…** in the launcher to restore it. [Throwaways](CONTRACT.md#temporary-throwaways) use a separate scratch folder and expiry schedule.
 
+## Link work across spaces and sessions
+
+Keep one workspace for a shared outcome. Use spaces for different sets of tabs. Add `[topic:guest-checkout]` to task notes, current-note lines and decisions that contribute to the same outcome. Add a specific reference like `[decision:D-002]` to show why a task exists. **Workspace → Related work** shows questions first. Select a row to inspect its direct links and use Back to retrace them. Opening a session is a separate action.
+
+See [Following related work](LINKED-WORK.md) for a checkout example, a research project, and optional Codex registration. Chat folds completed activity into expandable rows. Find reveals the underlying messages. Nothing is deleted or sent to a provider to summarize.
+
 ## What an agent gets
 
 ### Where its instructions come from
 
 | Source | When | Says |
 |---|---|---|
+| [Optional Codex hook](LINKED-WORK.md#optional-codex-registration) | After `hws codex install-hook` and review in `/hooks` | Registers the root session in a Herdr terminal. Adds no instructions or skills. |
 | Session-start hook | Every Claude session in a Herdr terminal | The workspace, where files land, how fresh the note is, its own terminal address and how to reach another, the task list when the workspace has Tasks, and how to review, write notes, draw a diagram on a sketch, declare outputs and ask questions. In a kept workspace it also carries the current note's text and the decisions logged since, and says that a requested document is a file in the artifacts place, where a decision is logged and how to recall an earlier session |
 | `herdr-workspace` skill | The person mentions a workspace, tasks, a surface or review | Full command reference |
 | Feature skills | On matching requests | `sketch-board`, `wireframe`, `outline-first`, `behavior-review`, `feedback-items`, `tidy`, `orchestrate` |
@@ -76,6 +83,7 @@ An agent runs `hws review` or `hws ask` from its own Herdr terminal. Both comman
 | Write a note or finding to keep | A Markdown file in the workspace's notes place. The workspace tracks it as it is written, and the panel lists it under Notes |
 | Declare a deliverable | `hws output add --title T --path P --status drafting\|ready`. A kept workspace also tracks it as an artifact |
 | Log a decision the person confirms | `hws decision add --title X --why Y` |
+| Follow a topic or inspect a task's sources | `hws context --ref topic:guest-checkout`, `hws context --ref card:ID` |
 | Recall an earlier session | `hws session search WORDS`, then `hws session read SESSION --turns N` |
 | Draw a diagram the person asks for | A Mermaid file on a sketch, with `hws surface cli --type board -- draw --mermaid FILE`. Never a Claude artifact, and never Mermaid in a note |
 | Draw on or read a sketch | `hws surface cli --type board -- draw\|read\|png\|snap ...` |

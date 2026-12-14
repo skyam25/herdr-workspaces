@@ -74,6 +74,8 @@ export function artifactMove(flags, [id]) {
     moved = { ...moved, path: dir, ...(artifact.prompt ? { prompt } : {}) };
   }
 
+  // Moving a document never grants the destination access to its original conversations.
+  delete moved.sessions;
   // Links to artifacts left behind would point at nothing.
   if (moved.supersedes && !target.artifacts.some((item) => item.id === moved.supersedes)) moved.supersedes = null;
   if (moved.reviewOf && !target.artifacts.some((item) => item.id === moved.reviewOf)) moved.reviewOf = null;
@@ -268,18 +270,21 @@ function trackReviewed(manifest, file, title) {
 // A deliverable an agent declared is tracked where it sits, as a draft until its output is ready.
 // A record that already tracks the file or link stays as it is, except that a draft becomes current.
 // One the person stopped tracking stays untracked, and the result is null.
-export function trackDeclared(manifest, { file, url, title, ready }) {
+export function trackDeclared(manifest, { file, url, title, ready, session }) {
   if (isUntracked(manifest, url ?? file)) return null;
   const existing = url ? manifest.artifacts.find((item) => item.path === url) : artifactOfFile(manifest, file);
   if (existing) {
-    if (existing.status !== 'draft' || !ready) return existing;
-    updateManifest(manifest.id, (draft) => {
-      draft.artifacts.find((item) => item.id === existing.id).status = 'current';
+    const needsSource = (a) => session && !a.sessions?.some((s) => s.id === session.id && s.tool === session.tool);
+    if (!needsSource(existing) && (existing.status !== 'draft' || !ready)) return existing;
+    const next = updateManifest(manifest.id, (draft) => {
+      const a = draft.artifacts.find((item) => item.id === existing.id);
+      if (a.status === 'draft' && ready) a.status = 'current';
+      if (needsSource(a)) (a.sessions ??= []).push(session);
     });
-    return { ...existing, status: 'current' };
+    return next.artifacts.find((item) => item.id === existing.id);
   }
   const fields = url ? { type: 'link', path: url, prompt: url, url, title } : inPlaceFields(file, title);
-  const artifact = { ...record(fields), status: ready ? 'current' : 'draft' };
+  const artifact = { ...record(fields), ...(session ? { sessions: [session] } : {}), status: ready ? 'current' : 'draft' };
   updateManifest(manifest.id, (draft) => {
     draft.artifacts.push(artifact);
   });

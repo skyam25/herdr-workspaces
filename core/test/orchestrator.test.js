@@ -30,7 +30,7 @@ const pickState = ({ terminal, live }) => ({ terminal, live });
 
 function board(t) {
   const box = sandbox(t);
-  box.setState({ spaces: [space('sp1', [tab('tb1', [terminal('t1', 'p1')])])], selected: 'sp1' });
+  box.setState({ agent: true, spaces: [space('sp1', [tab('tb1', [terminal('t1', 'p1')])])], selected: 'sp1' });
   return { box, folder: box.folder('project') };
 }
 
@@ -328,11 +328,20 @@ test('stop run from an agent uses the space of its terminal', (t) => {
 
 test('start refuses a plain space and opens nothing', (t) => {
   const box = plainSandbox(t);
-  box.setState({ spaces: [space('sp1', [tab('tb1', [terminal('t1', 'p1')])])], selected: 'sp1' });
+  box.setState({ agent: true, spaces: [space('sp1', [tab('tb1', [terminal('t1', 'p1')])])], selected: 'sp1' });
 
   const result = box.hws(['orchestrator', 'start', '--space', 'sp1', '--folder', box.folder('project')]);
 
   assert.notEqual(result.code, 0);
   assert.match(result.stderr, /only available inside a workspace/);
   assert.deepEqual(tabsOpened(box), []);
+});
+
+test('a shell left in the orchestrator terminal never receives a board update', (t) => {
+  const { box, folder } = board(t);
+  record(box, 't9');
+  box.setState({ agent: false });
+  const result = box.hws(['orchestrator', 'start', '--space', 'sp1', '--folder', folder]);
+  assert.match(result.stderr, /Nothing sent/);
+  assert.deepEqual(box.actions(), []);
 });

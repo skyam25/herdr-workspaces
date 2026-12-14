@@ -28,6 +28,7 @@ function run(bin, args, timeout) {
     stdout: result.stdout ?? '',
     stderr: result.stderr ?? '',
     failure: result.error?.message,
+    interrupted: Boolean(result.signal || result.error?.code === 'ETIMEDOUT'),
   };
 }
 
@@ -131,7 +132,9 @@ function runInBackground(flags, cwd, argv) {
   const result = run(hcBin(), ['run', '--bg', '--json', ...flags, '--cwd', cwd, '--', ...argv], ACT_MS);
   const reply = parseJson(result.stdout);
   if (!result.ok || !reply?.address) {
-    throw new HwsError(result.stderr.trim() || result.stdout.trim() || result.failure || 'hc run failed');
+    const error = new HwsError(result.stderr.trim() || result.stdout.trim() || result.failure || 'hc run failed');
+    error.uncertain = result.interrupted || result.ok;
+    throw error;
   }
   return reply;
 }
@@ -162,17 +165,22 @@ export function focusPane(target) {
   }
 }
 
-export function sendText(terminal, text) {
-  const result = run(hcBin(), ['send', terminal, text], ACT_MS);
+export function sendText(terminal, text, status) {
+  const guard = ['idle', 'working'].includes(status) ? ['--if', status] : [];
+  const result = run(hcBin(), ['send', ...guard, terminal, text], ACT_MS);
   if (!result.ok) {
     throw new HwsError(result.stderr.trim() || result.stdout.trim() || result.failure || 'hc send failed');
   }
 }
 
 // Returns null for an unknown terminal or a core that does not answer.
-export function terminalInfo(terminal) {
+export function terminalInfo(terminal, strict = false) {
   const result = run(hcBin(), ['get', terminal, '--json'], READ_MS);
-  const info = result.ok ? parseJson(result.stdout) : null;
+  const info = parseJson(result.stdout);
+  if (strict && (!result.ok || !info || info.error) && info?.error?.kind !== 'not_found') {
+    throw new HwsError(`Could not verify terminal ${terminal}. Try again when Herdr is available.`);
+  }
+  if (!result.ok) return null;
   return info && !info.error ? info : null;
 }
 

@@ -1,3 +1,5 @@
+import { surfaceRecipient } from '../agent-session.js';
+import { UsageError } from '../errors.js';
 import { logAgent, seedAgents } from '../agents.js';
 import { listManifests, updateManifest, writeJsonAtomic } from '../manifest.js';
 import { terminalSessionPath, workspaceDir } from '../paths.js';
@@ -42,7 +44,11 @@ export function list(flags) {
 export function register(flags) {
   const terminal = requireFlag(flags, 'terminal');
   const session = requireFlag(flags, 'session');
-  writeJsonAtomic(terminalSessionPath(terminal), flags.folder ? { id: session, folder: flags.folder } : { id: session });
+  const tool = flags.tool ?? 'claude';
+  if (!['claude', 'codex'].includes(tool) || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(session)) throw new UsageError('invalid session id or tool');
+  const foreground = surfaceRecipient(terminal);
+  const identity = { ...(tool === 'codex' ? { tool } : {}), ...(foreground?.tool === tool ? { pid: foreground.pid } : {}) };
+  writeJsonAtomic(terminalSessionPath(terminal), { id: session, ...identity, ...(flags.folder ? { folder: flags.folder } : {}) });
   const { manifest, tabId } = locateTerminal(terminal);
   if (!manifest) return { data: { registered: false }, text: `${terminal} is not in a workspace` };
   updateManifest(manifest.id, (draft) => {
@@ -53,8 +59,10 @@ export function register(flags) {
       draft.terminals.push(record);
     }
     record.sessionId = session;
+    if (tool === 'codex') record.tool = tool;
+    else delete record.tool;
     if (flags.role) record.role = flags.role;
-    logAgent(draft, { session, folder: flags.folder ?? null, terminal, role: record.role ?? null });
+    logAgent(draft, { session, tool, folder: flags.folder ?? null, terminal, role: record.role ?? null });
   });
   return {
     data: { registered: true, workspace: manifest.id, terminal, session },

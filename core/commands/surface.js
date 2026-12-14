@@ -5,7 +5,7 @@ import { request as httpRequest } from 'node:http';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 
 import { ANSWERS_ROLE, FEEDBACK_ROLE, artifactOfFile, findArtifact, findArtifactWhere, linkFor, moveBundle, moveDir, projectRootFor, readScene, realOf } from '../artifacts.js';
-import { registeredSession } from '../agent-session.js';
+import { surfaceRecipient, sameRecipient } from '../agent-session.js';
 import { HwsError, UsageError } from '../errors.js';
 import {
   act,
@@ -14,7 +14,6 @@ import {
   findTerminal,
   focusPane,
   focusTerminal,
-  isIdleShell,
   isTerminalAlive,
   killTerminal,
   listLive,
@@ -107,26 +106,6 @@ function assertBesideFlags(flags) {
 }
 
 const AGENT_NAMES = { 'claude-code': 'Claude Code', codex: 'Codex', pi: 'Pi' };
-
-// A terminal can outlive the process reading it. A shell or an unknown program
-// must never receive a prompt just because the terminal address still exists.
-export function surfaceRecipient(terminal, info = terminalInfo(terminal)) {
-  const fg = info?.foreground;
-  if (!fg || info.state !== 'live' || info.exit_code != null || isIdleShell(info)) return null;
-  if (!Number.isSafeInteger(fg.pid) || fg.pid <= 0) return null;
-  const executable = basename(fg.argv?.[0] || '');
-  const program = [executable, fg.name]
-    .find((name) => ['claude', 'claude-code', 'codex', 'pi'].includes(name));
-  if (!program) return null;
-  const tool = program === 'claude-code' ? 'claude' : program;
-  const session = tool === 'claude' ? registeredSession(terminal)?.id : null;
-  return { tool, pid: fg.pid, ...(session ? { session } : {}) };
-}
-
-function sameRecipient(expected, current) {
-  return Boolean(expected && current && expected.tool === current.tool &&
-    expected.pid === current.pid && expected.session === current.session);
-}
 
 // Two agents in one tab can look alike, so the label ends with the terminal's address.
 function ownerLabel(found, terminal) {
@@ -1052,3 +1031,5 @@ export function surfaceCli(flags, args) {
   if (ran.error) throw new HwsError(`could not run ${cli}: ${ran.error.message}`);
   return ran.status ?? 1;
 }
+
+export { surfaceRecipient };

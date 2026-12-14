@@ -16,6 +16,7 @@ sh ~/.local/share/herdr-workspaces/install.sh
 Keep the checkout in place. The installer links `~/.local/bin/hws` to it, installs the Herdr mods, Pixel and the Claude Code plugin, prepares the surface app and runs `hws doctor`. It verifies a prebuilt archive for the matching `surface/app` tree when available. Otherwise npm fetches the pinned pnpm version for a local build.
 
 - If your shell can't find `hws`, add `~/.local/bin` to your PATH.
+- If you use Codex in Herdr, run `hws codex install-hook` once per account and review the new SessionStart hook with `/hooks` in Codex. [Codex setup](docs/LINKED-WORK.md#optional-codex-registration) is optional. The standard installer leaves Codex settings alone.
 - The first install switches an open Herdr window to the `hws` layout. If Herdr was closed, open it and run `herdr-app do layout.switch --name hws`. Use `--name main` to switch back. Later installs keep your choice.
 - Start a new Claude Code session or run `/reload-plugins` in an existing one. Herdr loads the layout and mods without a restart.
 
@@ -27,6 +28,8 @@ Keep the checkout in place. The installer links `~/.local/bin/hws` to it, instal
 4. Open **Workspace** to see the agent log, notes and artifacts. Choose **Add tasks** for a shared task board. Use **Tidy** to review a proposed update to the current note and decision log.
 
 To start from an existing space, right-click its row and choose **Move to workspace…**. For a quick experiment, choose **Throwaway** in the launcher. **Find past work…** brings back archived workspaces and recently closed throwaways.
+
+Add `[topic:guest-checkout]` to task notes to connect work across agents. Open **Workspace → Related work** to follow links to decisions, files and sessions. See the [worked example](docs/LINKED-WORK.md).
 
 ## Read, review and keep work
 

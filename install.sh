@@ -187,6 +187,7 @@ if [ "$status" -eq 0 ]; then
   say "Next"
   echo "Herdr loads mods and layouts live, so it needs no restart."
   echo "Run /reload-plugins in open Claude Code sessions, or start new ones, to load the plugin."
+  echo "Optional Codex registration: run hws codex install-hook and review it in Codex with /hooks."
   echo "Keep this folder at $ROOT, because hws and the plugin run from it."
   echo "Optional key bindings are in $ROOT/mods/keys.example.json. Copy the ones you want to $APP_HOME/keys.json."
 fi

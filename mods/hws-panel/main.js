@@ -17,7 +17,7 @@ import { openCite, openExternally, revealPath, showBoard } from "./cites.js";
 import { renderArtifactMenu } from "./artifactmenu.js";
 import { initMoveSpace, initSpaceMenu, renderMoveSpace, renderSpaceMenu, spaceRef } from "./spacemenu.js";
 import { initMoveItem, initUnfiled, renderMoveItem, renderUnfiled } from "./unfiled.js";
-import { agentsSection, artifactsSection, currentSection, headerSection, historySection, notesSection, placesSection, readerView, recordSection, sectionTitle, sinceSection } from "./sections.js";
+import { agentsSection, artifactsSection, currentSection, headerSection, historySection, relatedSection, notesSection, placesSection, readerView, recordSection, sectionTitle, sinceSection } from "./sections.js";
 
 const MOD = "hws-panel";
 const REFRESH_MS = 20000;
@@ -80,6 +80,8 @@ export default class Panel extends View {
       this.agentLog = null;
       this.agentsAsk = 0;
       this.showAllAgents = false;
+      this.contextTrail = [];
+      this.showHistory = false;
       this.match = null;
       this.showSuperseded = false;
       this.showRounds = new Set();
@@ -188,9 +190,9 @@ export default class Panel extends View {
     this.tasksAsk += 1;
     const ask = this.tasksAsk;
     cx.spawn(async (cx) => {
-      const list = await hws(["todo", "list", "--space", workspace.board.space]).catch(() => null);
+      const list = await hws(["todo", "list", "--space", workspace.board.space, "--counts"]).catch(() => null);
       if (ask !== this.tasksAsk) return;
-      this.tasks = { workspaceId: workspace.id, counts: list ? taskCounts(list.items) : null };
+      this.tasks = { workspaceId: workspace.id, counts: list ? list.counts ?? taskCounts(list.items) : null };
       cx.notify();
     });
   }
@@ -204,9 +206,9 @@ export default class Panel extends View {
     this.agentsAsk += 1;
     const ask = this.agentsAsk;
     cx.spawn(async (cx) => {
-      const answer = await hws(["agents", "--workspace", workspace.id]).catch(() => null);
+      const answer = await hws(["agents", "--workspace", workspace.id, ...(workspace.kind === "throwaway" ? [] : ["--context"])]).catch(() => null);
       if (ask !== this.agentsAsk || !Array.isArray(answer?.agents)) return;
-      this.agentLog = { workspaceId: workspace.id, agents: answer.agents };
+      this.agentLog = { workspaceId: workspace.id, agents: answer.agents, entries: answer.context ?? [], error: answer.contextError };
       cx.notify();
     });
   }
@@ -316,6 +318,11 @@ export default class Panel extends View {
   }
 
   citeAction(cite, workspace, cx) {
+    if (cite.kind === "topic" || cite.kind === "decision") {
+      this.contextTrail = [cite.kind + ":" + cite.value];
+      cx.notify();
+      return;
+    }
     this.act(`cite-${cite.kind}-${cite.value}`, () => openCite(cite, { workspace, target: this.trackAgent(this.spaceId), space: this.spaceId }), cx);
   }
 
@@ -491,7 +498,7 @@ export default class Panel extends View {
     if (this.reading) return readerView(view);
     const isThrowaway = workspace.kind === "throwaway";
     const sections = [
-      ...(isThrowaway ? [recordSection(view)] : [currentSection(view), sinceSection(view), historySection(view), notesSection(view), artifactsSection(view), agentsSection(view)]),
+      ...(isThrowaway ? [recordSection(view)] : [relatedSection(view), currentSection(view), sinceSection(view), historySection(view), notesSection(view), artifactsSection(view), agentsSection(view)]),
       this.surfacesSection(t, workspace),
       ...(isThrowaway ? [] : [placesSection(view)]),
     ].filter(Boolean);
@@ -557,6 +564,9 @@ export default class Panel extends View {
     const spaceId = f?.space ?? null;
     if (spaceId !== this.spaceId) {
       this.spaceId = spaceId;
+      this.contextTrail = [];
+      this.showAllAgents = false;
+      this.showHistory = false;
       this.note = null;
       this.showSuperseded = false;
       this.showRounds = new Set();
