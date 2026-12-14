@@ -17,4 +17,4 @@ pnpm compile
 
 From the repository root, run `python3 surface/test/verify.py` to exercise the terminal host. See [development notes](docs/DEVELOPMENT.md) for editor internals and [the prebuilt workflow](../../.github/workflows/release.yml) for distribution.
 
-The standalone Agent Brief packaging and release scripts target a separate macOS app. Herdr Workspaces updates through `hws update`.
+Herdr Workspaces distributes the editor through `hws update`. On macOS, [Herdr Surfaces](../../docs/CONTRACT.md#own-window) groups pop-outs without installing a standalone Agent Brief app.

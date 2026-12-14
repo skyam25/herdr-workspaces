@@ -17,9 +17,19 @@ The mod and Surface results are from reruns with access to local processes and s
 
 ### Dependency follow-up
 
-Updated Pixel and its native packages to 0.4.23. The host uses React 19.2.9 to satisfy Pixel's `~19.2.0` peer range. The editor uses React 19.3.1. Both production audits were clear. The full editor audit still reports the [moderate glob advisory](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g) through the standalone electron-builder tools. Recheck when the packager updates.
+Updated Pixel and its native packages to 0.4.23. The host uses React 19.2.9 to satisfy Pixel's `~19.2.0` peer range. The editor uses React 19.3.1. Both production audits were clear. The v0.5.22 editor audit reported a [moderate glob advisory](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g) through the standalone packaging tools.
 
 On the same Mac, all five zoom checks passed. The [isolated terminal driver](../surface/test/verify.py) passed [28 checks in seven full-frame scenarios and four more with patched frames](../surface/evidence/pixel-0.4.23.json). These covered sketch delivery, new and edited notes, page comments, an ended recipient, and saving on hangup and termination. Patched mode repeated the new-note scenario. The driver used a fake `hws` and separate data, socket and evidence paths.
+
+### After v0.5.22 — standalone packaging removal
+
+Removed the Agent Brief macOS packager, signing configuration, local installer and release scripts. The [Herdr build](../.github/workflows/release.yml) still produces the Surface archive. The [lockfile](../surface/app/pnpm-lock.yaml) no longer includes electron-builder or glob 7.
+
+On Apple silicon with Node 26.15.0, pnpm 12.29.0 and Pixel 0.4.23, the frozen install, TypeScript check, production build and all 1,282 editor tests passed. The full pnpm audit reported no known vulnerabilities. The first sandboxed install retry failed to reach the registry. The successful run reused the normal pnpm store.
+
+- The [window driver](../surface/app/scripts/verify-window.mjs) passed all 30 checks with isolated data and a fake CLI. Two simultaneous notes retained distinct owners and drafts. Pop in, reopening a draft, review pins, switching modes and moving work passed.
+- A separate cold start through [run.sh](../surface/run.sh) opened a note and a sketch in different test workspaces with the same `HWS_HOME`. Both socket listeners belonged to one Herdr Surfaces process. Closing the note kept the sketch on the same process. Closing the sketch stopped the host. See the [window client](../surface/window-client.cjs) and [group lifetime](../surface/window-group.cjs).
+- These checks did not use live agent sessions or visually inspect the Dock and Cmd-Tab. Independent state roots and Pixel panes have separate hosts.
 
 ## Priority manual checks
 
