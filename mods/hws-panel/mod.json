@@ -16,6 +16,31 @@
       },
       "group": "Workspaces",
       "words": "workspace panel current note artifacts places"
+    },
+    {
+      "title": "Jump to the next agent or task board needing attention",
+      "command": "hws-panel.attention",
+      "group": "Workspaces"
+    },
+    {
+      "title": "Switch agent or waiting task board",
+      "command": "hws-panel.switcher",
+      "group": "Workspaces"
+    },
+    {
+      "title": "Go back in workspace history",
+      "command": "hws-panel.back",
+      "group": "Workspaces"
+    },
+    {
+      "title": "Go forward in workspace history",
+      "command": "hws-panel.forward",
+      "group": "Workspaces"
+    },
+    {
+      "title": "Search this workspace",
+      "command": "hws-panel.search",
+      "group": "Workspaces"
     }
   ]
 }

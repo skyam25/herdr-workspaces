@@ -191,11 +191,15 @@ function ownPanelWindow(options, env = process.env, close = () => app.quit(), do
   const inert = () => {};
   const reveal = win.show.bind(win);
   const takeFocus = win.focus.bind(win);
+  const nativeVisible = win.isVisible.bind(win);
+  const dock = process.platform === 'darwin' && env.HWS_TERMINAL
+    ? require('./dock.cjs').attachDock(win, env) : null;
   let ready = false;
 
   // Panel treats a surface as offscreen, so every show arrives here as showInactive.
   const raise = () => {
     if (!ready) return;
+    if (dock?.active && !nativeVisible()) dock.release();
     if (win.isMinimized()) win.restore();
     reveal();
     takeFocus();
@@ -207,11 +211,18 @@ function ownPanelWindow(options, env = process.env, close = () => app.quit(), do
     { role: 'appMenu' },
     { role: 'editMenu' },
     { role: 'windowMenu', label: 'Window', submenu: [
-      { label: 'Keep on Top', type: 'checkbox', checked: false, click: (item) => win.setAlwaysOnTop(item.checked, 'floating') },
+      ...(dock ? [{ label: 'Undock', id: 'undock', enabled: false, click: dock.release }] : []),
+      { label: 'Keep on Top', id: 'keep-top', type: 'checkbox', checked: false, click: (item) => win.setAlwaysOnTop(item.checked, 'floating') },
       { role: 'minimize' }, { role: 'close' }, { role: 'front' },
     ] },
   ]);
-  win.on('focus', () => Menu.setApplicationMenu(menu));
+  win.on('focus', () => {
+    if (dock) {
+      menu.getMenuItemById('undock').enabled = dock.active;
+      menu.getMenuItemById('keep-top').enabled = !dock.active;
+    }
+    Menu.setApplicationMenu(menu);
+  });
   win.once('ready-to-show', () => {
     ready = true;
     raise();

@@ -3,6 +3,11 @@
     "cmd-shift-n": "mod.open:hws-new",
     "cmd-shift-o": "mod.open:hws-panel",
     "cmd-shift-b": "mod.open:hws-brief",
-    "cmd-shift-j": "hws-pane.toggle"
+    "cmd-shift-j": "hws-pane.toggle",
+    "cmd-shift-y": "hws-panel.attention",
+    "cmd-shift-k": "hws-panel.switcher",
+    "alt-shift-left": "hws-panel.back",
+    "alt-shift-right": "hws-panel.forward",
+    "cmd-shift-f": "hws-panel.search"
   }
 }

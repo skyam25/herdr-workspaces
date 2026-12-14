@@ -174,6 +174,7 @@ export function headerSection(view) {
     .border_b(1)
     .border_color(t.border)
     .child(identity)
+    .child(smallButton(t, "workspace-search", "Search workspace…", () => host.searchWorkspace(workspace)))
     .when(!isThrowaway, (el) => el.child(v_flex().id("header-state").mt(10).gap(2).child(freshnessRow(view)).child(tasksRow(view))));
 }
 
@@ -345,7 +346,9 @@ export function historySection({ t, host, workspace }) {
 // `label` is its own title when it stands alone, and "Feedback" under the page it reviews.
 function roundRow(t, host, round, now, label) {
   const open = (_e, cx) => host.openReader({ title: round.title || "Feedback", candidates: roundFiles(round), reveal: round.prompt ?? round.path }, cx);
-  return readerRow(t, { id: `round-${round.id}`, label: label ?? "Feedback", detail: ago(now - (round.createdAt ?? now)), open, muted: true, indent: !label });
+  const row = readerRow(t, { id: `round-${round.id}`, label: label ?? "Feedback", detail: ago(now - (round.createdAt ?? now)), open, muted: true, indent: !label });
+  if (!round.sourceHash) return row;
+  return v_flex().flex_none().child(row).child(smallButtonRow(t, "compare-" + round.id, "Changes since this review", (_e, cx) => host.compareRound(round, cx)));
 }
 
 // One line each. The title and Open go to the companion, and the menu holds the rest.
@@ -737,6 +740,7 @@ export function relatedSection({ t, host, workspace }) {
       const existing = host.contextTrail.indexOf(n.ref);
       if (existing >= 0) host.contextTrail = host.contextTrail.slice(0, existing);
       host.contextTrail.push(n.ref);
+      host.recordRelated();
       cx.notify();
     })
     .child(h_flex().gap(6).items_center()
@@ -745,7 +749,7 @@ export function relatedSection({ t, host, workspace }) {
       .child(div().flex_none().text_color(t.dim).child("›")))
     .when(Boolean(detail), (el) => el.child(div().truncate().text_size(11).text_color(t.muted).child(detail)));
   if (host.contextTrail.length) {
-    root.child(smallButtonRow(t, "related-back", "‹ Back", (_e, cx) => { host.contextTrail.pop(); cx.notify(); }));
+    root.child(smallButtonRow(t, "related-back", "‹ Back", (_e, cx) => { host.contextTrail.pop(); host.recordRelated(); cx.notify(); }));
     if (!focus) return root.child(dimLine(t, "This item is no longer linked."));
     const type = kind(focus);
     const value = focus.id ?? focus.ref.slice(type.length + 1);

@@ -225,8 +225,10 @@ When `HC_SESSION` names a Herdr core other than `default` and `HWS_HOME` is not 
 | `hws agents --session S` | Prints `{ session, workspaces }`, every workspace whose log holds S. Needs no calling terminal |
 | `hws agent add --session S [--folder F] [--tool claude\|codex] [--workspace W]` | Logs a session started outside the workspace's terminals, with `source` `manual`. A Claude session is looked up at F, then by id under every Claude project folder, and its folder is read from the transcript's `cwd`. It fails when no transcript is found. A Codex session needs `--folder` and is not checked. Logging a known session changes nothing and prints `existing: true` |
 | `hws agent remove --session S [--workspace W]` | Takes a session out of what the workspace counts, by setting `dropped` on its entry. S is an id or the start of one. `hws agents`, freshness, the tidy packet and `hws session` then leave it out, and its transcript stays where it is. Fails on a session the workspace does not count. Prints `{ workspace, session, dropped }` |
-| `hws session read SESSION [--workspace W] [--turns LIST] [--tools]` | Prints one Claude session of W as a conversation. SESSION is an id from W's log, or the start of one that names a single session. A turn is one typed prompt and everything Claude said before the next. Tool results, compaction summaries, transcript-only entries, injected text, task notices, reminders and sub-agent lines are left out, and a message from another terminal stays. Text gives a title line, `session ID · NAME · N turns`, then `## N · You · YYYY-MM-DD HH:MM` and `## N · Claude` in local time, with `wrote: PATHS` after a turn that wrote files. `--tools` lists every tool call as `→ NAME: detail` in place of that line. `--turns` keeps the turns that a comma-separated list of numbers and ranges names, such as `3`, `2-5` or `1,4-6`, and anything else exits 2. `--json` prints `{ session, workspace, title, transcript, count, turns: [{ n, at, prompt, reply, wrote, tools }] }`, with `tools` only under `--tools`. Fails on an unknown id, a start that names several sessions, a Codex session and a missing transcript |
-| `hws session search WORDS... [--workspace W]` | Finds the turns of W's Claude sessions whose prompt and reply together hold every word, ignoring case. Sessions with role `tidy` are left out, and so is every session of another workspace, even one that shares the folder. Prints `{ workspace, query, matches: [{ session, title, turn, at, role, snippet }], more }`, newest turn first, at most 30. `role` is `you` or `claude`, the side that holds more of the words, and `snippet` is the text around the first one. The text gives one line per match and ends with the `hws session read` line to run. No words exits 2 |
+| `hws search [WORDS...] [--workspace W]` | Returns `{workspace,items}` with up to 30 matching task, decision, artifact and session records followed by up to 30 matching conversation turns. Without words, shows recent records without reading turns. An item carries kind, id, title, detail and date when available. Session hits include tool, turn number when applicable and up to three linked task or artifact titles. Searches tracked metadata and conversation text on demand |
+| `hws session read SESSION [--tool claude\|codex] [--workspace W] [--turns LIST] [--tools]` | Reads a workspace session by exact id or unique prefix. Use `--tool` to disambiguate providers. A turn groups one prompt and its replies. `--turns` takes positive numbers or ranges such as `1,4-6`. Invalid ranges exit 2. Returns `{session,tool,workspace,title,transcript,count,turns:[{n,at,prompt,reply,wrote,tools}]}`. The text view labels each speaker and shows local time. Claude includes written paths and optional tool summaries under `--tools`. Codex reads message text only. Unknown, ambiguous or missing transcripts fail |
+| `hws session search WORDS... [--workspace W]` | Matches every word across a prompt and reply, ignoring case. Leaves out Tidy, dropped sessions and sessions outside this workspace even in the same folder. Returns `{workspace,query,matches:[{session,tool,title,turn,at,role,snippet}],more}`, newest turn first, at most 30. The side with most matches supplies the snippet, with ties going to the user. No words exits 2. Codex requires a unique local rollout in `sessions` or `archived_sessions` under the Codex home, with a matching session header. Search skips missing or ambiguous transcripts |
+| `hws artifact changes ROUND [--workspace W]` | Compares a saved feedback round's source copy with the same tracked file on disk. Returns `{id,changed,diff,truncated}` with a unified diff up to 24,000 characters. Missing sources, modified comparison copies and untracked files fail |
 | `hws outputs --terminals T1,T2` | Read-only. Prints `{ agents }`, one `{ terminal, session, folder, file, outputs }` per terminal in the order given. See Outputs under Right panel |
 | `hws output add --title T (--path P \| --url U) [--status drafting\|ready]` | Declares a deliverable in the calling agent's outputs file, as Agent Brief's `declare_output` does. In a kept workspace it also tracks the file or link as an artifact. See [Declaring an output](#declaring-an-output) |
 | `hws output touch --path P [--origin created\|edited]` | Records a document the calling agent wrote as a `detected` output, as Agent Brief's write hook did. The plugin's write hook runs it, and `hws --help` leaves it out. See [Recording a write](#recording-a-write) |
@@ -241,6 +243,7 @@ When `HC_SESSION` names a Herdr core other than `default` and `HWS_HOME` is not 
 | `hws surface list` | Windows and drafts, oldest first, as `[{id,type,title,terminal,tabId,workspace,open,saved,expiresAt}]`. Leaves out a closed window with no work, no Save and no live owner |
 | `hws surface save --id S [--workspace W] [--off]` | Saves a surface from expiry. See [Lifetime](#lifetime) |
 | `hws surface resume --id S` | Brings an open window forward, or starts a closed one again on the same id, data and file |
+| `hws surface dock --id S --terminal T` | Internal layout handshake. Checks an open window and the original agent against T. Returns `{path, expected, pid, host}` for the mod to claim the current host. Running this alone leaves the window in place |
 | `hws surface pop --id S [--to window\|pane]` | Moves a surface between a pane and its own window, and picks the other place without `--to`. Prints `{id,shown,moved}` with `host` or `pane`. See [Pop out and pop in](#pop-out-and-pop-in) |
 | `hws surface discard --id S` | Moves a draft's data to the Trash and drops its record. Fails while the window is open |
 | `hws surface done --id S --bundle DIR` | Moves DIR under the workspace's `artifacts` place and records it with status `current`. Successful delivery closes the pane or window. Standalone surfaces keep their record. Fails and leaves DIR when another writer owns that place. See [Delivery on Done](#delivery-on-done) |
@@ -306,6 +309,7 @@ A page that shows a file is a round of feedback on that file. Tidy reviews are t
 
 | Item | Behaviour |
 |---|---|
+| Saved comparison | For a saved review of a tracked local Markdown or HTML file up to 512 KiB, Done tries to store the file as it then exists on disk in `review-source.txt` in the bundle, with its SHA-256 in `sourceHash`. Missing or oversized sources do not prevent delivery. Unsaved reviews keep no comparison copy. A change warns that earlier comments may be stale |
 | Record | `type: page`, `role: feedback`, `title: Feedback on <surface title>`, `file`, and `reviewOf` |
 | `reviewOf` | The `file` artifact whose path is the file, compared after resolving links. `hws review` tracks the file first, so its rounds always have one |
 | Prompt | Before a live terminal gets it, `prompt.md` gains a last line. It asks the agent to run `hws review <file>` after changing the page. An `.outline.md` round gains none, because the outline view reloads as the agent changes the file |
@@ -859,6 +863,12 @@ On macOS the host runs as Herdr Surfaces. `surface/window-app.sh` builds `surfac
 
 `hws-pane` runs `hws surface list` when the set of live terminals changes and at least every 60 seconds, one header copy at a time, and shares the result as `hws-pane.boards`. The list holds note and page windows as well as boards.
 
+### Docking on macOS
+
+The last block of the `hws` root row is `surface-dock`, initially hidden. The agent’s menu shares one `hws.dock` request with `{id, terminal, space, tab, title, at}`. The Workspaces sidebar rejects old requests, checks the window through `hws surface dock` and follows the focused owner, including its parked Chat pane. The block reports its measured size to the sidebar in memory. A different owner hides the block. Herdr overlays, a hidden app or an unmeasured block suspend presentation.
+
+The macOS host puts a random token in `dock.json` in the surface data directory. The mod replaces the file only against its last snapshot. It reports the viewport, slot width and header height, or a null frame while hidden, refreshing roughly once a second. A release or 3.5 seconds without a fresh report restores the normal window and rotates the token. The temporary Swift helper reads on-screen window metadata only during docking and stops on release. The window returns to its old bounds if the tracked Herdr window changes identity, tracking fails or geometry cannot be reconciled. The host keeps its original browser partition, renderer, socket and recipient. No new manifest fields.
+
 ## Pop out and pop in
 
 A surface keeps its id, data folder, title, file and owning terminal when it moves. A move ends the old client or pane host before reusing its surface socket and data folder. Other windows stay open.
@@ -1181,6 +1191,16 @@ For Chat, `hws view` uses the `herdr.tab` label or the agent's recorded tab. If 
 
 ### Workspace panel: `hws-panel`
 
+The visible Workspaces sidebar handles these palette commands. The optional bindings in [keys.example.json](../mods/keys.example.json) leave the Chat toggle alone.
+
+| Command | Behavior |
+|---|---|
+| `hws-panel.attention` | Focus another blocked agent first, then a board with waiting tasks, then a completed agent. With none, open the switcher |
+| `hws-panel.switcher` | Filter agents and waiting boards by title, address, space or status. Includes parked Chat agents. Up and Down change selection. Enter opens the choice after checking the pane still exists |
+| `hws-panel.back`, `hws-panel.forward` | Walk up to 50 visits in this window, skipping closed panes and files. Restore the Files, Changes or Outputs panel, a Viewer selection or a Related work item. History resets on reload |
+| `hws-panel.search` | Search the current workspace, including its open spaces and paired prompt and reply previews. Enter jumps to a space, reads a decision excerpt, opens an artifact or task, or calls `hws session open` with the provider and session ID. Search also opens from the Workspace header |
+
+
 Each section is a function in `mods/hws-panel/sections.js` that takes `{ t, host, workspace, target, now }`, so a pane, popup or window can host it. `target` is the agent last focused in the space, and actions that need one are off without it.
 
 | Workspace | Sections, top to bottom |
@@ -1271,6 +1291,7 @@ A popup that the pane header and the chat composer open at the pointer.
 |---|---|---|
 | Sketch | Always | `hws surface open --type board` |
 | Write a note | Always | `hws surface open --type note` |
+| Review last reply | `lastReply` is set | Writes a Markdown copy under Herdr's `data/hws-actions` and opens a page review addressed to the same agent. The copy stays there after Done |
 | Write a note from last reply | `lastReply` is set | Writes the reply to a file, then opens it with `--type note --file F` |
 | Review a page… | Always | macOS file chooser, then `--type page --file F` |
 | Attach file… | `chat` is true | `setShared("hws-chat.attach", { pane, at })` |
@@ -1278,6 +1299,7 @@ A popup that the pane header and the chat composer open at the pointer.
 | Outputs | Always | Selects `outputs` in `panel-body` and shows `panel` |
 | Orchestrate this space | `space` and `cwd` are known, and `space` is in `hws.workspace.spaces` | `hws orchestrator start --space S --folder F`, where F is this agent's folder |
 | Resume or Show `<title>` | Per entry in `boards` | `hws surface resume --id S`. An untitled window reads `sketch`, `note` or `page` |
+| Dock or Undock `<title>` | Open agent window on macOS with the dock block and no other docked surface | Claim or release the right side of the window |
 | Move `<title>` into a pane | Per open entry in `boards` | `hws surface pop --id S --to pane`, then the entry leaves `hws-pane.boards` |
 | Discard `<title>` | Per closed entry in `boards` | `hws surface discard --id S` |
 

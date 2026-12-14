@@ -1,9 +1,10 @@
-// Reads a workspace's Claude sessions as conversations, so an agent recalls
+// Reads a workspace's Claude and Codex sessions as conversations, so an agent recalls
 // earlier work without parsing transcript files itself.
 
 import { existsSync, readFileSync } from 'node:fs';
 
 import { agentTranscript, workspaceAgents } from '../agents.js';
+import { codexFiles, codexTurns } from '../codex-turns.js';
 import { HwsError, UsageError } from '../errors.js';
 import { TIDY_ROLE } from '../manifest.js';
 import { typedPrompt } from '../retired.js';
@@ -69,20 +70,28 @@ function turnsOf(path) {
   return turns.map((turn) => ({ ...turn, reply: turn.reply.join('\n\n') }));
 }
 
-const claudeSessions = (manifest) => workspaceAgents(manifest).filter((item) => (item.tool ?? 'claude') === 'claude');
+async function conversation(manifest, agent, files) {
+  if (agent.tool === 'codex') {
+    const transcript = files.get(agent.session);
+    if (!transcript) return null;
+    const turns = await codexTurns(transcript, agent.session);
+    return turns && { transcript, turns, title: oneLine(turns[0]?.prompt).slice(0, 140) };
+  }
+  if (agent.tool && agent.tool !== 'claude') return null;
+  const transcript = agentTranscript(manifest, agent);
+  if (!existsSync(transcript)) return null;
+  return { transcript, turns: turnsOf(transcript), title: sessionTitle(transcript) };
+}
 
 // An id, or the start of one that names a single session of the workspace.
-function sessionByRef(manifest, ref) {
-  const agents = workspaceAgents(manifest);
+function sessionByRef(manifest, ref, tool) {
+  const agents = workspaceAgents(manifest).filter(a => !tool || (a.tool ?? 'claude') === tool);
   const found = agents.filter((item) => item.session === ref);
   const matches = found.length > 0 ? found : agents.filter((item) => item.session.startsWith(ref));
   if (matches.length === 0) throw new HwsError(`no session ${ref} in ${manifest.name}. hws agents lists them`);
   if (matches.length > 1) throw new HwsError(`${ref} matches ${matches.length} sessions in ${manifest.name}, so give more of the id`);
   const [agent] = matches;
-  if ((agent.tool ?? 'claude') !== 'claude') throw new HwsError(`${agent.session} is a ${agent.tool} session, and hws reads only Claude transcripts`);
-  const transcript = agentTranscript(manifest, agent);
-  if (!existsSync(transcript)) throw new HwsError(`session ${agent.session} has no transcript at ${transcript}. Claude Code deletes old transcripts, and hws doctor says after how long`);
-  return { agent, transcript };
+  return agent;
 }
 
 // `3`, `2-5` or `1,4-6`, counted from 1. Returns a test for a turn number.
@@ -113,25 +122,27 @@ function stamp(ms) {
   return `${day(ms)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function turnText(turn, withTools) {
+function turnText(turn, withTools, provider) {
   const when = stamp(turn.at);
-  const lines = [`## ${turn.n} · You${when ? ` · ${when}` : ''}`, '', turn.prompt, '', `## ${turn.n} · Claude`, '', turn.reply || '(no text)'];
+  const lines = [`## ${turn.n} · You${when ? ` · ${when}` : ''}`, '', turn.prompt, '', `## ${turn.n} · ${provider}`, '', turn.reply || '(no text)'];
   if (withTools && turn.tools.length > 0) lines.push('', ...turn.tools.map((tool) => `→ ${tool}`));
   else if (turn.wrote.length > 0) lines.push('', `wrote: ${turn.wrote.join(', ')}`);
   return lines.join('\n');
 }
 
-export function sessionRead(flags, [ref]) {
+export async function sessionRead(flags, [ref]) {
   const manifest = resolveWorkspace(flags);
-  const { agent, transcript } = sessionByRef(manifest, ref);
-  const all = turnsOf(transcript);
+  const agent = sessionByRef(manifest, ref, flags.tool);
+  const result = await conversation(manifest, agent, codexFiles([agent]));
+  if (!result && agent.tool === 'codex') throw new HwsError(`${agent.session} is a codex session with no unique verified local transcript`);
+  if (!result) throw new HwsError(`session ${agent.session} has no transcript at ${agentTranscript(manifest, agent)}. Claude Code deletes old transcripts, and hws doctor says after how long`);
+  const { turns: all, title, transcript } = result;
   const picked = turnPicker(flags.turns);
   const turns = all.filter((turn) => picked(turn.n)).map((turn) => (flags.tools ? turn : { ...turn, tools: undefined }));
-  const title = sessionTitle(transcript);
   const head = [`# ${oneLine(title) || '(untitled)'}`, `session ${agent.session} · ${manifest.name} · ${plural(all.length, 'turn')}`];
   return {
-    data: { session: agent.session, workspace: manifest.id, title, transcript, count: all.length, turns },
-    text: [head.join('\n'), ...turns.map((turn) => turnText(turn, flags.tools))].join('\n\n'),
+    data: { session: agent.session, tool: agent.tool ?? 'claude', workspace: manifest.id, title, transcript, count: all.length, turns },
+    text: [head.join('\n'), ...turns.map((turn) => turnText(turn, flags.tools, agent.tool === 'codex' ? 'Codex' : 'Claude'))].join('\n\n'),
   };
 }
 
@@ -146,10 +157,10 @@ function snippet(text, words) {
 
 // A turn matches when every word appears somewhere in its prompt or reply.
 // The match names the side that holds the most words, the prompt on a tie.
-function matchOf(turn, words) {
+function matchOf(turn, words, tool) {
   const sides = [
     { role: 'you', text: turn.prompt },
-    { role: 'claude', text: turn.reply },
+    { role: tool, text: turn.reply },
   ].map((side) => ({ ...side, hits: words.filter((word) => side.text.toLowerCase().includes(word)).length }));
   if (!words.every((word) => sides.some((side) => side.text.toLowerCase().includes(word)))) return null;
   const best = sides[1].hits > sides[0].hits ? sides[1] : sides[0];
@@ -157,22 +168,35 @@ function matchOf(turn, words) {
 }
 
 function matchLine(match) {
-  return `${match.session}  turn ${match.turn}  ${day(match.at)}  ${match.role === 'you' ? 'You' : 'Claude'}: ${match.snippet}`;
+  return `${match.session}  turn ${match.turn}  ${day(match.at)}  ${match.role === 'you' ? 'You' : match.role === 'codex' ? 'Codex' : 'Claude'}: ${match.snippet}`;
 }
 
 // Tidy sessions restate the others, so a search leaves them out.
-export function sessionSearch(flags, positionals) {
+export async function sessionSearch(flags, positionals, preview = false) {
   const words = positionals.flatMap((item) => item.toLowerCase().split(/\s+/)).filter(Boolean);
   if (words.length === 0) throw new UsageError('give the words to search for, such as: hws session search manager view');
   const manifest = resolveWorkspace(flags);
   const found = [];
-  for (const agent of claudeSessions(manifest).filter((item) => item.role !== TIDY_ROLE)) {
-    const transcript = agentTranscript(manifest, agent);
-    if (!existsSync(transcript)) continue;
-    const hits = turnsOf(transcript).map((turn) => matchOf(turn, words)).filter(Boolean);
-    if (hits.length === 0) continue;
-    const title = sessionTitle(transcript);
-    found.push(...hits.map((hit) => ({ session: agent.session, title, ...hit })));
+  const agents = workspaceAgents(manifest).filter(a => a.role !== TIDY_ROLE);
+  const files = codexFiles(agents);
+  for (const agent of agents) {
+    const result = await conversation(manifest, agent, files).catch(error => {
+      if (['ENOENT', 'EACCES', 'EPERM'].includes(error.code)) return null;
+      throw error;
+    });
+    if (!result) continue;
+    const tool = agent.tool ?? 'claude';
+    for (const turn of result.turns) {
+      const hit = matchOf(turn, words, tool);
+      if (!hit) continue;
+      const item = { session: agent.session, tool, title: result.title, ...hit };
+      if (preview) {
+        const excerpt = value => oneLine(value).slice(0, 260);
+        item.preview = [`You · ${hit.role === 'you' ? hit.snippet : excerpt(turn.prompt)}`,
+          turn.reply && `${tool === 'codex' ? 'Codex' : 'Claude'} · ${hit.role === 'you' ? excerpt(turn.reply) : hit.snippet}`].filter(Boolean).join('\n');
+      }
+      found.push(item);
+    }
   }
   found.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
   const matches = found.slice(0, MAX_MATCHES);

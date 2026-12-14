@@ -2,6 +2,20 @@
 
 Handoff updated December 14, 2026. See the [README](../README.md) for setup, [guide](GUIDE.md) for workflows and [contract](CONTRACT.md) for interfaces.
 
+## Cockpit-style docking
+
+December 14, 2026 on Apple silicon, macOS 27.2.1, Herdr 0.1.21 and Node 26.15.0. [Docking](GUIDE.md#dock-a-surface-on-macos) is opt-in for one agent window. The CLI suite passed 675 tests with one Linux-only Trash skip, including [recipient validation](../core/test/surface.test.js) and [host lifecycle](../core/test/dock.test.js). All 611 mod checks passed, including [agent, Chat and palette simulations](../mods/test/dock.test.mjs). Both changed mods passed native validation with a panel reload timer warning. All 96 [forced states and controls](../mods/test/forced-check.mjs) behaved as expected.
+
+The [Swift helper](../surface/dock.swift) identified the covered 1972 × 1230 Herdr window in a read-only sample. The [isolated Electron fixture](../surface/test/verify-dock.cjs) placed a real 616 × 1184 window against a simulated frame, resized to 504 × 1184, hid it and restored the original 600 × 540 bounds, renderer ID and unsaved text. No live layout changes, pointer automation or agent messages. Live focus, palette behavior, mixed-scale displays, full-screen fallback and Linux remain unverified.
+
+The sandbox blocked the Swift cache, scratch lock and directory events. Rechecked outside the sandbox. A static API test rejected an import alias. Under load the first file update could race the watcher. Removed the alias, tracked the replaced file directly and tested repeated reports followed by real expiry. The final suites passed. The [comparison](BROWSER-COMPARISON.md#dock-implementation-and-remaining-checks) lists the remaining live checks.
+
+## Navigation, recall and browser comparison
+
+December 14, 2026 on Apple silicon, macOS 27.2.1, Node 26.15.0 and Herdr 0.1.21. All 608 [mod checks](../mods/test/) passed, including [navigation, rapid input and search](../mods/test/navigation.test.mjs). The CLI suite passed 671 tests with one Linux-only Trash skip. All 26 [session](../core/test/session.test.js), [review](../core/test/review.test.js) and [context](../core/test/context.test.js) checks passed again after adding paired previews. These used synthetic sessions and fake delivery. The initial header tests exposed a misplaced search button. A search fixture expected the assistant to win a tie that belongs to the prompt. Both were corrected. macOS blocked the sandboxed native check. Both changed mods passed native checks outside the sandbox with a reload timer warning for the panel. All 95 [forced states and controls](../mods/test/forced-check.mjs) behaved as expected.
+
+The [browser comparison](BROWSER-COMPARISON.md) covers the [driver](../surface/app/scripts/verify-web.mjs) and its 18 passing checks with cached Chromium build 1255. Playwright's expected build 1259 was absent. The first tab test needed an explicit browser context. The rerun verified [drawing](../surface/evidence/browser-comparison/after-stroke.png) and [pinned feedback](../surface/evidence/browser-comparison/page-pinned.png). Direct rendering measured 45.4 fps and the JPEG stream delivered 29.7 fps before presentation. No third-party mods installed, live agent sends, live Herdr focus checks, WebKit or Linux checks.
+
 ## Portable installation
 
 December 14, 2026 on Apple silicon, macOS 27.2.1, Node 26.15.0. All three [opt-in installation tests](../core/test/codex-registration.test.js) passed with separate home directories, including a checkout with spaces and shell punctuation. The [mod suite](../mods/test/) passed 597 tests. During a concurrent run, [the SIGTERM test](../plugin/tests/ask-hook.test.mjs) passed its assertions but teardown hit ENOTEMPTY when the final fake hc wrote its log. Added bounded retries to the test cleanup. On rerun, all 153 [plugin tests](../plugin/tests/) passed and 669 [CLI tests](../core/test/) passed with one Linux-only Trash check skipped. No live credentials, existing hooks or trust settings were used for setup tests.

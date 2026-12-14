@@ -30,6 +30,7 @@ import { recentDays } from '../settings.js';
 import { callingTerminal, locateTerminal, requireCallingTerminal, requireFlag, spaceOfTerminal, workspaceByRef } from '../resolve.js';
 import { hasDraftWork, isWindowOpen } from '../surface-windows.js';
 import { moveToTrash } from '../trash.js';
+import { saveBaseline } from './review-changes.js';
 import { isOutlinePath } from './outline.js';
 
 const SURFACE_TYPES = ['board', 'note', 'page'];
@@ -531,6 +532,7 @@ export function archiveBundle({ manifest, surface }, bundle) {
     status: 'current',
     ...(transient ? { transient } : {}),
     ...review,
+    ...(surface.saved ? saveBaseline(review, artifactDir) : {}),
   };
   updateManifest(manifest.id, (draft) => {
     pushArtifact(draft, artifact, surface.reopens);
@@ -589,6 +591,26 @@ function findWindow(surfaceId) {
   const found = findSurface(surfaceId);
   if (!found.surface.host) throw new HwsError(`surface ${surfaceId} has no window of its own`);
   return found;
+}
+
+// A short-lived handshake for the layout mod. No placement or delivery changes.
+export function surfaceDock(flags) {
+  const { manifest, surface } = findWindow(requireFlag(flags, 'id'));
+  const terminal = requireFlag(flags, 'terminal');
+  if (terminal !== surface.terminal || !sameRecipient(surface.recipient, surfaceRecipient(terminal))) {
+    throw new HwsError('Cannot verify the original agent for this window.');
+  }
+  if (!isWindowOpen(surface)) throw new HwsError('Resume this window before docking it.');
+  const path = join(surfaceDataDir(manifest.id, surface.id), 'dock.json');
+  let expected, host;
+  try {
+    expected = readFileSync(path, 'utf8');
+    host = JSON.parse(expected);
+  } catch { /* An older host cannot dock. */ }
+  if (host?.state !== 'ready' || !/^[a-f0-9]{32}$/.test(host.token) || host.terminal !== terminal || host.id !== surface.id) {
+    throw new HwsError('This window is not ready to dock. Close and resume it with the updated Surfaces app.');
+  }
+  return { data: { path, expected, pid: surface.recipient.pid, host: surface.host } };
 }
 
 // Terminal liveness, asked once per terminal for one listing or prune. Covers owners and window hosts.

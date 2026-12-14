@@ -39,9 +39,11 @@ Add `[topic:guest-checkout]` to task notes to connect work across agents. Open *
 | Review HTML | `hws view page.html` opens an interactive page. Use `hws view --raw page.html` to inspect its source in Viewer. |
 | Comment on a draft or edit it | In **Outputs**, click a Markdown file to read it. Choose **Review** for comments or **Open as note** to edit. |
 | Sketch or take notes | Use the agent pane's **+** menu to send the result back to that agent. The launcher's **New sketch** and **New note** open standalone. |
-| Pick up an earlier session | Open **Agents** in the Workspace panel, or have Claude search earlier sessions with `hws session search WORDS`. |
+| Pick up an earlier session | Choose **Search workspace…** in Workspace or use `hws search WORDS` to find Claude and Codex conversations, tasks, decisions and artifacts. |
 
 Sketches, notes, reviews and questions open in windows by default. On macOS they share one **Herdr Surfaces** entry in the Dock and Cmd-Tab. Use App Exposé to see the individual windows. Each keeps its own draft and recipient. **Pop in** moves a surface beside its terminal or chat. **Pop out** returns it to a window.
+
+On macOS, try [docking a surface](docs/GUIDE.md#dock-a-surface-on-macos) from the agent’s **+** menu. Choose **Dock** next to an open surface to keep it on the right while you work with that agent. **Undock** restores its previous window size and position.
 
 Use **Save** on a sketch, note or review before pressing **Done**, or choose **Keep** on a delivered artifact to retain it. By default, eligible unsaved drafts and temporary deliveries go to the Trash seven days after pruning first finds them without a live owner. See [what expires](docs/CONTRACT.md#lifetime) and [how throwaways differ](docs/CONTRACT.md#temporary-throwaways).
 

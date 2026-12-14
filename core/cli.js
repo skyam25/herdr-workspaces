@@ -17,10 +17,12 @@ import { outputAdd, outputs, outputTouch } from './commands/outputs.js';
 import { orchestratorStart, orchestratorStatus, orchestratorStop } from './commands/orchestrator.js';
 import { find, reopen } from './commands/retired.js';
 import { decisionAdd, decisionList } from './commands/decision.js';
+import { reviewChanges } from './commands/review-changes.js';
+import { search } from './commands/search.js';
 import { sessionRead, sessionSearch } from './commands/session.js';
 import { tidyApply, tidyStart, tidyStatus, tidyStop } from './commands/tidy.js';
 import { boardAdd, boardOpen, spaceAdd, spaceMatch, spaceMove, spaceRemove } from './commands/spaces.js';
-import { surfaceDiscard, surfaceDone, surfaceFocus, surfaceList, surfaceMode, surfaceMove, surfaceOpen, surfacePop, surfaceResume, surfaceCli, surfaceSave, surfaceSocket, surfaceTargets, unfiledList } from './commands/surface.js';
+import { surfaceDock, surfaceDiscard, surfaceDone, surfaceFocus, surfaceList, surfaceMode, surfaceMove, surfaceOpen, surfacePop, surfaceResume, surfaceCli, surfaceSave, surfaceSocket, surfaceTargets, unfiledList } from './commands/surface.js';
 import { todoArchive, todoAdd, todoCapture, todoClaim, todoEdit, todoList, todoMove, todoNext, todoNote, todoReply, todoResume, sessionOpen, todoSend, todoStart, todoStatus } from './commands/todo.js';
 import { view } from './commands/view.js';
 import { modelsSet, modelsShow } from './commands/models.js';
@@ -56,7 +58,8 @@ const ROUTES = [
   { path: ['context'], run: context, options: { workspace: text, space: text, ref: text } },
   { path: ['agents'], run: agentsList, options: { workspace: text, session: text, context: flag } },
   { path: ['session', 'open'], run: sessionOpen, options: { space: text, session: text, tool: text } },
-  { path: ['session', 'read'], run: sessionRead, options: { workspace: text, turns: text, tools: flag }, positionals: 1 },
+  { path: ['search'], run: search, options: { workspace: text }, positionals: 'any' },
+  { path: ['session', 'read'], run: sessionRead, options: { workspace: text, tool: text, turns: text, tools: flag }, positionals: 1 },
   { path: ['session', 'search'], run: sessionSearch, options: { workspace: text }, positionals: 'any' },
   { path: ['agent', 'add'], run: agentAdd, options: { session: text, folder: text, tool: text, workspace: text } },
   { path: ['agent', 'remove'], run: agentRemove, options: { session: text, workspace: text } },
@@ -79,6 +82,7 @@ const ROUTES = [
   { path: ['surface', 'done'], run: surfaceDone, options: { id: text, bundle: text } },
   { path: ['surface', 'focus'], run: surfaceFocus, options: { id: text } },
   { path: ['surface', 'list'], run: surfaceList, options: {} },
+  { path: ['surface', 'dock'], run: surfaceDock, hidden: true, options: { id: text, terminal: text } },
   { path: ['surface', 'resume'], run: surfaceResume, options: { id: text } },
   { path: ['surface', 'discard'], run: surfaceDiscard, options: { id: text } },
   { path: ['surface', 'save'], run: surfaceSave, options: { id: text, workspace: text, off: flag } },
@@ -92,6 +96,7 @@ const ROUTES = [
   { path: ['artifact', 'move'], run: artifactMove, options: { workspace: text }, positionals: 1 },
   { path: ['artifact', 'trash'], run: artifactTrash, options: {}, positionals: 1 },
   { path: ['artifact', 'untrack'], run: artifactUntrack, options: {}, positionals: 1 },
+  { path: ['artifact', 'changes'], run: reviewChanges, options: { workspace: text }, positionals: 1 },
   { path: ['artifact', 'keep'], run: artifactKeep, options: { workspace: text }, positionals: 1 },
   { path: ['artifact', 'list'], run: artifactList, options: { workspace: text } },
   { path: ['artifact', 'terminal'], run: artifactTerminal, options: {}, positionals: 1 },

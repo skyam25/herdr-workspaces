@@ -62,7 +62,7 @@ test('session read takes a turn range and lists tool calls on request', (t) => {
   for (const bad of ['0', '3-2', 'last', '1,', '1,x']) assert.equal(box.hws(['session', 'read', 'talk-1', '--turns', bad, '--workspace', manifest.id]).code, 2, bad);
 });
 
-test('session read takes the start of an id, and refuses one that is unknown, shared or not Claude', (t) => {
+test('session read takes the start of an id, and refuses one that is unknown, shared or missing a verified Codex transcript', (t) => {
   const box = sandbox(t);
   const manifest = box.app();
   box.transcript(manifest, 'talk-1', { users: TALK });
@@ -104,4 +104,38 @@ test('session search finds the turns that hold every word, in this workspace onl
   assert.match(text, /^talk-1  turn 2  \d{4}-\d{2}-\d{2}  You: Decision: no IVR\.\nRead one with: hws session read SESSION --turns N\n$/);
   assert.equal(box.hws(['session', 'search', 'zebra', '--workspace', manifest.id]).stdout, 'no session in demo mentions zebra\n');
   assert.equal(box.hws(['session', 'search', '--workspace', manifest.id]).code, 2);
+});
+
+test('workspace search previews registered Codex turns and decisions, skipping injected text and duplicate files', async t => {
+  const { mkdirSync, writeFileSync, copyFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const box = sandbox(t);
+  const m = box.app();
+  const ws = ['--workspace', m.id];
+  box.json(['register','--tool','codex','--terminal',m.terminals[0].terminal,'--session','cx-1','--folder',m.folder]);
+  const dir = join(box.environment.CODEX_HOME, 'sessions','2026','12','14');
+  mkdirSync(dir,{recursive:true});
+  const file = join(dir,'rollout-2026-12-14T01-30-00-cx-1.jsonl');
+  const message = (role,text) => ({type:'response_item',payload:{type:'message',role,content:[{type:role === 'user' ? 'input_text' : 'output_text',text}]}});
+  writeFileSync(file, [
+    {type:'session_meta',payload:{id:'cx-1'}},
+    message('user','# AGENTS.md instructions private'),
+    message('user','What is the plan?'),
+    {type:'event_msg',payload:{message:'private'}},
+    message('developer','private'),
+    message('assistant','Ship checkout'),
+  ].map(x=>JSON.stringify(x)).join('\n'));
+  box.json(['decision','add',...ws,'--title','Checkout','--why','Ship soon']);
+  const items = box.json(['search',...ws,'--','ship checkout']).items;
+  assert.deepEqual(items.map(x=>x.kind),['decision','session']);
+  assert.equal(items[1].tool,'codex');
+  assert.match(items[1].preview, /What is the plan.*Codex · Ship checkout/s);
+  assert.equal(search(box,m,['private']).matches.length,0);
+  assert.equal(search(box,m,['plan','ship','checkout']).matches[0].role,'codex');
+  assert.equal(read(box,m,['cx-1','--tool','codex']).turns[0].reply,'Ship checkout');
+  box.transcript(m,'cx-1',{users:TALK});
+  assert.match(box.hws(['session','read','cx-1',...ws]).stderr,/matches 2/);
+  assert.equal(read(box,m,['cx-1','--tool','codex']).tool,'codex');
+  copyFileSync(file,join(dir,'rollout-2026-12-14T01-30-01-cx-1.jsonl'));
+  assert.equal(search(box,m,['checkout']).matches.length,0);
 });

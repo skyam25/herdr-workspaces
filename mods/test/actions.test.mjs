@@ -37,7 +37,7 @@ test("a terminal agent's menu has the rows every agent gets", async () => {
 test("a flipped agent with a reply gets every row in table order", async () => {
   world();
   const m = await mount("hws-actions", { ...FLIPPED, lastReply: "Done." });
-  assert.deepEqual(rows(m), ["Sketch", "Write a note", "Write a note from last reply", "Review a page…", "Attach file…", "Tasks", "Outputs"]);
+  assert.deepEqual(rows(m), ["Sketch", "Write a note", "Write a note from last reply", "Review last reply", "Review a page…", "Attach file…", "Tasks", "Outputs"]);
 });
 
 // The 240px popup leaves 191px for a label after padding, icon and gap. At 13px a
@@ -595,4 +595,12 @@ test("a failing save shows its message and keeps the menu open", async () => {
   await settle();
   assert.match(m.text(), /a questions surface cannot be saved/);
   assert.deepEqual(H.closed, []);
+});
+
+test("Review last reply opens the original text for comments beside the same Chat agent", async () => {
+  const H = world();
+  const m = await mount("hws-actions", { ...FLIPPED, lastReply: "First\n\nSecond" });
+  await m.click("review-reply");
+  assert.equal(H.writes[0].text, "First\n\nSecond");
+  assert.deepEqual(openArgs(H), [["surface","open","--type","page","--file",H.writes[0].path,"--title","Review reply","--terminal","t1","--beside-pane","p2","--space","spc1","--json"]]);
 });

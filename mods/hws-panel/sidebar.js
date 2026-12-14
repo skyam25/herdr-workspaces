@@ -52,7 +52,7 @@ const MANIFEST_WAIT_MS = 1500;
 
 const icon = (name) => `mods/workspace-chrome/${name}.svg`;
 
-function findNode(tree, id) {
+export function findNode(tree, id) {
   if (tree?.id === id) return tree;
   for (const child of tree?.children ?? []) {
     const found = findNode(child, id);

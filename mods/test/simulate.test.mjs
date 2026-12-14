@@ -2677,3 +2677,13 @@ test("Related work follows a topic to a waiting card and back, showing a shared 
   await m.click("related-back");
   assert.match(m.text(), /View task/);
 });
+
+test("only saved feedback with a comparison copy offers the changes reader", async () => {
+  const saved = { ...ROUNDS, artifacts: ROUNDS.artifacts.map(a => a.id === "r2" ? { ...a, sourceHash: "saved" } : a) };
+  kept({}, { list: [saved], "artifact changes r2": { changed: true, diff: "-earlier\n+revised" } });
+  const panel = await mount("hws-panel", {});
+  await panel.click("rounds-toggle-doc");
+  assert.equal(panel.has("compare-r1"), false);
+  await panel.click("compare-r2");
+  assert.match(panel.text(), /Changes since review.*file has changed.*-earlier.*\+revised/s);
+});

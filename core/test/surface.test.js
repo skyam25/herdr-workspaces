@@ -1062,3 +1062,23 @@ test('Done saves locally when the agent exits, changes session or cannot be iden
     assert.ok(!box.actions().some((call) => call[1] === 'send'));
   }
 });
+
+test('dock verifies the open window, terminal and original recipient without raising or sending', t => {
+  const box = sandbox(t);
+  const { terminals: [{ terminal }] } = box.app();
+  const { id, host } = box.json(['surface', 'open', '--type', 'note', '--terminal', terminal]);
+  const path = join(runEnvOf(hcRuns(box)[0]).COMPANION_DATA_DIR, 'dock.json');
+  const args = ['surface', 'dock', '--id', id, '--terminal', terminal];
+  box.clearCalls();
+  assert.match(box.hws(args).stderr, /not ready to dock/);
+  const expected = JSON.stringify({ state: 'ready', token: 'a'.repeat(32), id, terminal });
+  writeFileSync(path, expected);
+  assert.deepEqual(box.json(args), { path, expected, pid: 4321, host });
+  assert.match(box.hws([...args.slice(0, -1), 't999']).stderr, /original agent/);
+  box.setState({ hc: { [terminal]: { state: 'live', foreground: { pid: 9876, argv: ['claude'] } } } });
+  assert.match(box.hws(args).stderr, /original agent/);
+  box.setState({ hc: { [host]: 'missing' } });
+  assert.match(box.hws(args).stderr, /Resume/);
+  assert.deepEqual(box.actions(), []);
+  assert.equal(readFileSync(path, 'utf8'), expected);
+});

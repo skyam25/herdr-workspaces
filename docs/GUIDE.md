@@ -70,6 +70,17 @@ Viewer remembers zoom, pan and Markdown mode for each tab. Use the arrow keys to
 
 An agent runs `hws review` or `hws ask` from its own Herdr terminal. Both commands require a verified agent. Done shows the receiving terminal. If the original agent has exited or changed sessions, the work stays available through **Copy link** and **Open terminal**. If that terminal has left the tab or you selected the file with the picker, a new review opens standalone. You can keep editing after copying a link and copy a new link for the updated work.
 
+### Dock a surface on macOS
+
+This experimental option needs a windowed Herdr, the updated `hws` layout and a working `/usr/bin/swift` from Xcode or its Command Line Tools. Run `hws update` from a clean installation checkout on `main`. It installs the mods and layout, replacing any local edits to their installed copies. Herdr reloads them automatically. If Herdr Surfaces was already running, save your work and quit it once so the next surface loads the updated host.
+
+1. Open a sketch, note, review or question window for an agent. Return to that agent’s terminal or Chat.
+2. Open **+** and choose **Dock** followed by the surface title. An untitled sketch reads **Dock sketch**.
+3. Drag the divider to resize the right side. Changing tabs, spaces or agents hides the surface and frees the space. Returning to the owner brings it back.
+4. Choose **Undock** above the surface to restore the same window. Undock before choosing another surface.
+
+The dock positions one native window over the reserved area. It can briefly disappear while you move Herdr or open a menu. If the window cannot be identified reliably, the tracker stops or the session changes, the surface returns to a separate window. **Pop in** is still available for a regular pane. Delivery uses the original session checks in either mode.
+
 ### Commands agents use
 
 | Need | Command |
@@ -84,6 +95,7 @@ An agent runs `hws review` or `hws ask` from its own Herdr terminal. Both comman
 | Declare a deliverable | `hws output add --title T --path P --status drafting\|ready`. A kept workspace also tracks it as an artifact |
 | Log a decision the person confirms | `hws decision add --title X --why Y` |
 | Follow a topic or inspect a task's sources | `hws context --ref topic:guest-checkout`, `hws context --ref card:ID` |
+| Search across work | **Workspace → Search workspace…** or `hws search WORDS` finds conversations, tasks, decisions and tracked artifacts. Select a result for a preview. Enter opens it |
 | Recall an earlier session | `hws session search WORDS`, then `hws session read SESSION --turns N` |
 | Draw a diagram the person asks for | A Mermaid file on a sketch, with `hws surface cli --type board -- draw --mermaid FILE`. Never a Claude artifact, and never Mermaid in a note |
 | Draw on or read a sketch | `hws surface cli --type board -- draw\|read\|png\|snap ...` |
@@ -152,3 +164,14 @@ hws migrate agent-brief --apply    # uninstall and move the rest to the Trash
 - Surfaces need a Herdr terminal. A Claude session in another terminal gets none of this.
 - Recall and tidy read Claude Code's transcripts, which Claude Code deletes after `cleanupPeriodDays`, 30 by default. `hws doctor` notes a short period.
 - See [open manual checks](NEXT-STEPS.md) and [the long-session review](HERDR-REVIEW.md) for live-window coverage and remaining gaps.
+
+
+## Moving between agents and reviews
+
+With the Workspaces sidebar visible, open the command palette and choose **Jump to the next agent or task board needing attention**, **Switch agent or waiting task board**, or **Go back** and **Go forward** in workspace history. Use the [optional keys](../mods/keys.example.json) for frequent jumps. Chat and Terminal agents both participate. History skips closed panes.
+
+Session recall covers Claude and registered Codex sessions. Add `--tool codex` or `--tool claude` to `hws session read` if the id is ambiguous. Codex recall needs a local transcript and includes messages only.
+
+In Chat, choose **+ → Review last reply** to comment on several passages and return them together with Done. Like **Write a note from last reply**, this leaves a Markdown copy under Herdr's `data/hws-actions`.
+
+For a tracked Markdown or HTML file up to 512 KiB, choose **Save** before **Done** to keep a comparison copy with the review. Expand the artifact's feedback count and choose **Changes since this review**. It compares the file on disk at Done with today's file. Earlier feedback stays on its original round.
