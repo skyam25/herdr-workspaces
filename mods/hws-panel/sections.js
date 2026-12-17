@@ -10,13 +10,42 @@ import { tilde } from "./hws.js";
 import { revealLabel, showBoard } from "./cites.js";
 import { openArtifactMenu } from "./artifactmenu.js";
 import { openRowMenu, openStageMenu } from "./rowmenu.js";
-import { BACKLOG_ROWS, FRESHNESS_COLOR, agentName, ago, artifactGroups, backlog, citeLabel, countsLine, feedbackRounds, freshness, isNote, linkCite, livePass, placeRows, recordedSessions, lifetimeLabel, roundFiles, tasksLine, typeLabel } from "./context.js";
+import { BACKLOG_ROWS, FRESHNESS_COLOR, SCRATCH_GROUPS, agentName, ago, artifactGroups, backlog, citeLabel, countsLine, feedbackRounds, freshness, isNote, linkCite, livePass, placeRows, recordedSessions, lifetimeLabel, roundFiles, tasksLine, typeLabel } from "./context.js";
 
 const STATUS_COLOR = { draft: "ansi3", current: "ansi2", superseded: "dim" };
 
 // A small dim label, so a section title never reads as one of the note's headings.
 export function sectionTitle(t, title) {
   return div().px(8).pb(4).text_size(11.5).font_medium().text_color(t.dim).child(title);
+}
+
+function toggle(set, key, cx) {
+  if (set.has(key)) set.delete(key);
+  else set.add(key);
+  cx.notify();
+}
+
+function disclosure(t, id, title, expanded, action, count) {
+  return h_flex()
+    .id(id)
+    .h(22)
+    .px(8)
+    .gap(6)
+    .items_center()
+    .rounded(6)
+    .cursor_pointer()
+    .text_size(11.5)
+    .font_medium()
+    .text_color(t.dim)
+    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .on_click(action)
+    .child(svg(`mods/workspace-chrome/chevron-${expanded ? "down" : "right"}.svg`).size(10).flex_none())
+    .child(div().text_color(t.dim).child(title))
+    .when(count != null, (el) => el.child(div().text_size(11).child(String(count))));
+}
+
+function sectionHeading(t, host, key, title, count) {
+  return disclosure(t, key + "-toggle", title, !host.folded.has(key), (_e, cx) => toggle(host.folded, key, cx), count);
 }
 
 function smallButton(t, id, text, action, enabled = true) {
@@ -98,7 +127,7 @@ function freshnessRow({ t, host, workspace, target }) {
     .gap(6)
     .items_center()
     .when(Boolean(level), (el) => el.child(freshnessDot(t, level)))
-    .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(sentence))
+    .child(div().id("freshness").flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted).tooltip(sentence).child(sentence))
     .child(filledButton(t, "tidy", live ? "Tidy again" : "Tidy", (_e, cx) => host.startTidy(workspace, cx), !host.busy))
     .child(smallButton(t, "open-current", "Open note", (_e, cx) => host.openCurrent(target, cx), Boolean(context?.currentPath && context.current) && !host.busy));
 }
@@ -129,14 +158,36 @@ function tasksRow({ t, host, workspace }) {
 }
 
 // The folder name sits at the end, so the middle gives way first.
-const pathText = (t, path) => div().min_w(0).truncate().text_ellipsis_middle().text_color(t.dim).child(tilde(path));
+const pathText = (t, path) => div().flex_1().min_w(0).truncate().text_ellipsis_middle().text_color(t.dim).child(tilde(path));
 
-const labeledPath = (t, id, label, path) => h_flex().id(id).gap(4).text_size(11).text_color(t.dim).child(div().flex_none().child(label)).child(pathText(t, path));
+const labeledPath = (t, id, label, path, help) => h_flex().id(id).gap(6).items_center().text_size(11).text_color(t.dim)
+  .child(div().flex_none().w(76).text_color(t.muted).when(Boolean(help), (el) => el.id(id + "-label").tooltip(help)).child(label))
+  .child(pathText(t, path).id(id + "-path").tooltip(path));
 
 // A separate home gets a line of its own, so each path gives way only once.
 function folderLines(t, workspace) {
-  if (!workspace.home) return [pathText(t, workspace.folder).id("header-folder").text_size(11)];
+  if (!workspace.home) return [labeledPath(t, "header-folder", "Project", workspace.folder)];
   return [labeledPath(t, "header-runs-in", "Runs in", workspace.folder), labeledPath(t, "header-files-in", "Files in", workspace.home)];
+}
+
+function scratchRow(t, host, workspace) {
+  const context = isCurrentFor(host, workspace);
+  if (!context?.scratch) return dimLine(t, context ? "Scratch folder unavailable" : "Locating scratch folder…");
+  const help = workspace.kind === "throwaway"
+    ? "Idle throwaways can close after 24 hours. Scratch files go to Trash 30 days after closing unless you choose Keep."
+    : "Working files here don’t expire, even after archiving. Unsaved drafts can expire separately.";
+  const row = labeledPath(t, "header-scratch", "Scratch folder", context.scratch, help);
+  const { writer } = placeRows(workspace, context.status).find((row) => row.role === "scratch");
+  if (!context.scratchExists && (workspace.kind === "throwaway" || writer)) {
+    return row.child(div().flex_none().child("Unavailable"));
+  }
+  const label = host.busy === "open-scratch" ? "Opening…" : context.scratchExists ? "Open" : "Create & open";
+  if (context.scratchExists) {
+    row.child(smallButton(t, "scratch-review", "Review…", (_e, cx) => host.reviewScratch(workspace, cx))
+      .tooltip("Review cleanup suggestions without changing files"));
+  }
+  return row.child(smallButton(t, "open-scratch", label, (_e, cx) => host.openScratch(workspace, context, cx), !host.busy)
+    .tooltip(help));
 }
 
 function workspaceMenu(workspace) {
@@ -160,12 +211,14 @@ export function headerSection(view) {
         .child(smallButton(t, "workspace-menu", "···", () => workspaceMenu(workspace)).tooltip(isThrowaway ? "Rename or close" : "Rename or archive")),
     )
     .when(!isThrowaway, (el) => el.children(folderLines(t, workspace)))
+    .child(scratchRow(t, host, workspace))
     .child(
       h_flex()
         .gap(6)
         .items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(firstLine ? t.muted : t.dim).child(firstLine || "No instructions yet"))
-        .child(smallButton(t, "edit-instructions", "Instructions…", () => host.openInstructions(workspace))),
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(firstLine))
+        .child(smallButton(t, "edit-instructions", firstLine ? "Instructions…" : "Add instructions…", () => host.openInstructions(workspace)))
+        .child(smallButton(t, "workspace-search", "Search…", () => host.searchWorkspace(workspace)).tooltip("Search workspace")),
     );
   return v_flex()
     .flex_none()
@@ -174,8 +227,7 @@ export function headerSection(view) {
     .border_b(1)
     .border_color(t.border)
     .child(identity)
-    .child(smallButton(t, "workspace-search", "Search workspace…", () => host.searchWorkspace(workspace)))
-    .when(!isThrowaway, (el) => el.child(v_flex().id("header-state").mt(10).gap(2).child(freshnessRow(view)).child(tasksRow(view))));
+    .when(!isThrowaway, (el) => el.child(v_flex().id("header-state").mt(6).gap(2).child(freshnessRow(view)).child(tasksRow(view))));
 }
 
 // Current
@@ -228,10 +280,9 @@ export function currentSection({ t, host, workspace }) {
   const context = isCurrentFor(host, workspace);
   const note = context?.current;
   const lines = host.showWholeNote ? note?.all : note?.lines;
-  return v_flex()
-    .flex_none()
-    .gap(3)
-    .child(sectionTitle(t, "Current note"))
+  const section = v_flex().flex_none().gap(3).child(sectionHeading(t, host, "current", "Current note"));
+  if (host.folded.has("current")) return section;
+  return section
     .when(!context, (el) => el.child(dimLine(t, "Loading…")))
     .when(Boolean(context) && !note, (el) => el.child(dimLine(t, context.currentPath ? `A short summary of where this work stands. Tidy writes it to ${tilde(context.currentPath)}.` : "A short summary of where this work stands. Tidy writes it.")))
     .when(Boolean(note), (el) =>
@@ -268,10 +319,10 @@ export function sinceSection({ t, host, workspace, now }) {
   const rows = backlog(status);
   const shown = host.showAllBacklog ? rows : rows.slice(0, BACKLOG_ROWS);
   const live = livePass(status);
-  return v_flex()
-    .flex_none()
-    .gap(1)
-    .child(sectionTitle(t, "Not in the note yet"))
+  if (status && !live && !rows.length && !Object.values(status.behind).some(Boolean)) return null;
+  const section = v_flex().flex_none().gap(1).child(sectionHeading(t, host, "since", "Not in the note yet"));
+  if (host.folded.has("since")) return section;
+  return section
     .when(!context, (el) => el.child(dimLine(t, "Loading…")))
     .when(Boolean(context) && !status, (el) => el.child(dimLine(t, context.statusProblem ? `Freshness unavailable. ${context.statusProblem}` : "Freshness unavailable.")))
     .when(Boolean(status), (el) =>
@@ -351,40 +402,29 @@ function roundRow(t, host, round, now, label) {
   return v_flex().flex_none().child(row).child(smallButtonRow(t, "compare-" + round.id, "Changes since this review", (_e, cx) => host.compareRound(round, cx)));
 }
 
-// One line each. The title and Open go to the companion, and the menu holds the rest.
+// Keep the title above the details so a long name never competes with status and feedback.
 // A page with feedback gains a count that unfolds its rounds beneath it.
 function artifactRow(t, host, workspace, artifact, now, rounds = []) {
   const { status } = artifact;
   const lifetime = lifetimeLabel(artifact, now);
   const open = (_e, cx) => host.citeAction({ kind: "artifact", value: artifact.id }, workspace, cx);
   const unfolded = rounds.length > 0 && host.showRounds.has(artifact.id);
-  const toggle = (_e, cx) => {
-    if (unfolded) host.showRounds.delete(artifact.id);
-    else host.showRounds.add(artifact.id);
-    cx.notify();
-  };
   // Dragging the title into a terminal types the same path Copy for Claude gives.
   const file = artifact.type === "link" ? null : (artifact.prompt ?? artifact.path);
-  const row = h_flex()
-    .flex_none()
-    .h(26)
-    .px(8)
-    .gap(8)
-    .items_center()
-    .child(
-      div()
-        .id(`artifact-open-${artifact.id}`)
-        .when(Boolean(file?.startsWith("/")), (el) => el.drag_paths([file]))
-        .min_w(0)
-        .truncate()
-        .cursor_pointer()
-        .text_color(status === "superseded" ? t.muted : t.foreground)
-        .hover((s) => s.text_color(t.accent))
-        .on_click(open)
-        .child(artifact.title || artifact.id),
-    )
+  const title = div()
+    .id(`artifact-open-${artifact.id}`)
+    .when(Boolean(file?.startsWith("/")), (el) => el.drag_paths([file]))
+    .truncate()
+    .text_size(12.5)
+    .font_medium()
+    .cursor_pointer()
+    .tooltip(artifact.title || artifact.id)
+    .text_color(status === "superseded" ? t.muted : t.foreground)
+    .hover((s) => s.text_color(t.accent))
+    .on_click(open)
+    .child(artifact.title || artifact.id);
+  const details = h_flex().gap(6).items_center().flex_wrap()
     .when(Boolean(lifetime), (el) => el.child(div().id(`lifetime-${artifact.id}`).flex_none().text_size(11).text_color(t.dim).child(lifetime)))
-    .child(div().flex_1())
     .when(Boolean(status) && status !== "current", (el) => el.child(pill(t, status, t[STATUS_COLOR[status]])))
     .when(rounds.length > 0, (el) =>
       el.child(
@@ -395,40 +435,42 @@ function artifactRow(t, host, workspace, artifact, now, rounds = []) {
           .text_color(unfolded ? t.foreground : t.dim)
           .cursor_pointer()
           .hover((s) => s.text_color(t.accent))
-          .on_click(toggle)
+          .on_click((_e, cx) => toggle(host.showRounds, artifact.id, cx))
           .child(`${rounds.length} feedback`),
       ),
     )
-    .child(div().flex_none().text_size(11).text_color(t.dim).child(`${typeLabel(artifact.type)} · ${ago(now - (artifact.createdAt ?? now))}`))
+    .child(div().flex_none().text_size(11).text_color(t.dim).child(`${typeLabel(artifact.type)} · ${ago(now - (artifact.createdAt ?? now))}`));
+  const row = h_flex()
+    .flex_none()
+    .px(8)
+    .py(3)
+    .gap(6)
+    .items_center()
+    .child(v_flex().flex_1().min_w(0).child(title).child(details))
     .child(smallButton(t, `open-${artifact.id}`, "Open", open))
     .child(smallButton(t, `more-${artifact.id}`, "···", () => openArtifactMenu(artifact)).tooltip("More ways to open"));
   return unfolded ? [row, ...rounds.map((round) => roundRow(t, host, round, now))] : [row];
 }
+
+const FILE_PREVIEW = 5;
 
 // Current and draft items, then one row that folds the superseded ones.
 // `rounds` maps an artifact's id to the feedback filed under it.
 function artifactRows(t, host, workspace, now, items, suffix = "", rounds = {}) {
   const { shown, superseded } = artifactGroups(items);
   const rowsOf = (list) => list.flatMap((a) => artifactRow(t, host, workspace, a, now, rounds[a.id]));
-  const rows = rowsOf(shown);
+  const more = `files-more${suffix}`;
+  const all = host.expandedLists.has(more);
+  const rows = rowsOf(all ? shown : shown.slice(0, FILE_PREVIEW));
+  if (shown.length > FILE_PREVIEW) {
+    rows.push(smallButtonRow(t, more, all ? "Show fewer" : `Show ${shown.length - FILE_PREVIEW} more`,
+      (_e, cx) => toggle(host.expandedLists, more, cx)));
+  }
   if (superseded.length === 0) return rows;
-  const fold = h_flex()
-    .id(`superseded-toggle${suffix}`)
-    .h(22)
-    .px(8)
-    .gap(6)
-    .items_center()
-    .rounded(6)
-    .cursor_pointer()
-    .text_size(12)
-    .text_color(t.dim)
-    .hover((s) => s.bg(t.hover).text_color(t.foreground))
-    .on_click((_e, cx) => {
-      host.showSuperseded = !host.showSuperseded;
-      cx.notify();
-    })
-    .child(`${host.showSuperseded ? "Hide" : "Show"} ${superseded.length} superseded`);
-  return [...rows, fold, ...(host.showSuperseded ? rowsOf(superseded) : [])];
+  const expanded = host.expandedLists.has(`superseded${suffix}`);
+  const fold = disclosure(t, `superseded-toggle${suffix}`, `${expanded ? "Hide" : "Show"} ${superseded.length} superseded`,
+    expanded, (_e, cx) => toggle(host.expandedLists, `superseded${suffix}`, cx));
+  return [...rows, fold, ...(expanded ? rowsOf(superseded) : [])];
 }
 
 const notesPlaceOf = (host, workspace) => isCurrentFor(host, workspace)?.status?.places?.notes ?? null;
@@ -438,20 +480,22 @@ export function notesSection({ t, host, workspace, now }) {
   const place = notesPlaceOf(host, workspace);
   const notes = (workspace.artifacts ?? []).filter((a) => isNote(a, place));
   if (notes.length === 0) return null;
-  return v_flex().flex_none().gap(2).child(sectionTitle(t, "Notes")).children(artifactRows(t, host, workspace, now, notes, "-notes", feedbackRounds(workspace.artifacts).under));
+  return v_flex().flex_none().gap(2)
+    .child(sectionHeading(t, host, "notes", "Notes", notes.length))
+    .when(!host.folded.has("notes"), (el) => el.children(artifactRows(t, host, workspace, now, notes, "-notes", feedbackRounds(workspace.artifacts).under)));
 }
 
 export function artifactsSection({ t, host, workspace, now }) {
   const { under, loose } = feedbackRounds(workspace.artifacts);
   const place = notesPlaceOf(host, workspace);
-  const rows = artifactRows(t, host, workspace, now, (workspace.artifacts ?? []).filter((a) => !isNote(a, place) && !a.role), "", under);
-  return v_flex()
-    .flex_none()
-    .gap(2)
-    .child(sectionTitle(t, "Artifacts"))
-    .when(rows.length + loose.length === 0, (el) => el.child(dimLine(t, "None yet.")))
-    .children(rows)
-    .children(loose.map((round) => roundRow(t, host, round, now, round.title || round.id)));
+  const items = (workspace.artifacts ?? []).filter((a) => !isNote(a, place) && !a.role);
+  const count = items.length + loose.length;
+  if (!count) return h_flex().gap(4).child(sectionTitle(t, "Artifacts")).child(dimLine(t, "None yet."));
+  return v_flex().flex_none().gap(2)
+    .child(sectionHeading(t, host, "artifacts", "Artifacts", count))
+    .when(!host.folded.has("artifacts"), (el) => el
+      .children(artifactRows(t, host, workspace, now, items, "", under))
+      .children(loose.map((round) => roundRow(t, host, round, now, round.title || round.id))));
 }
 
 // Agents
@@ -572,6 +616,79 @@ export function readerView({ t, host }) {
     .when(Boolean(host.note), (el) => el.child(div().flex_none().px(14).py(4).text_size(11).text_color(host.note.isError ? t.blocked : t.dim).whitespace_normal().child(host.note.text)));
 }
 
+// Scratch review is a snapshot. No file contents are loaded by the panel.
+const REVIEW_PAGE = 25;
+
+function sizeLabel(bytes) {
+  if (bytes < 1024) return bytes + " B";
+  const unit = Math.min(4, Math.floor(Math.log(bytes) / Math.log(1024)));
+  return (bytes / 1024 ** unit).toFixed(1) + " " + ["B", "KB", "MB", "GB", "TB"][unit];
+}
+
+function scratchGroup({ t, host, now }, review, key) {
+  const { report, expanded, limits } = review;
+  const { count, bytes } = report.groups[key];
+  const title = SCRATCH_GROUPS[key] + " · " + count + " · " + sizeLabel(bytes);
+  const root = v_flex().flex_none().gap(3);
+  if (!count) return root.child(sectionTitle(t, title));
+  root.child(disclosure(t, "scratch-" + key, title, expanded.has(key), (_e, cx) => toggle(expanded, key, cx)));
+  if (!expanded.has(key)) return root;
+  const limit = limits[key] || REVIEW_PAGE;
+  const files = report.items.filter(item => item.group === key);
+  root.children(files.slice(0, limit).map((item, i) => {
+    const path = report.root.replace(/\/+$/, "") + "/" + item.path;
+    return v_flex().flex_none().gap(2).px(8).py(5).rounded(6)
+      .id("scratch-" + key + "-" + i)
+      .cursor_pointer().hover(s => s.bg(t.hover))
+      .tooltip(revealLabel() + " · " + path)
+      .on_click((_e, cx) => host.reveal(path, cx))
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_ellipsis_middle().font_medium().text_size(12).child(item.path))
+        .child(div().flex_none().text_size(11).text_color(t.muted).child(sizeLabel(item.size))))
+      .child(div().text_size(11.5).text_color(t.muted).whitespace_normal().child(item.reason))
+      .child(div().text_size(11).text_color(t.dim).child("Modified " + ago(now - item.modifiedAt)));
+  }));
+  if (count > REVIEW_PAGE) {
+    root.child(smallButtonRow(t, "scratch-more-" + key, count > limit ? "Show more" : "Show fewer", (_e, cx) => {
+      limits[key] = count > limit ? limit + REVIEW_PAGE : REVIEW_PAGE;
+      cx.notify();
+    }));
+  }
+  return root;
+}
+
+export function scratchView(view, review) {
+  const { t, host, workspace } = view;
+  const { report, error, isLoading } = review;
+  const body = v_flex().id("scratch-list").flex_1().min_h(0).overflow_y_scrollbar().p(10).gap(8);
+  if (isLoading) body.child(dimLine(t, "Checking files and workspace references…"));
+  else if (!report) body.child(dimLine(t, error || "Could not review the scratch folder."));
+  else {
+    const count = report.items.length;
+    body.child(div().px(8).font_semibold().text_size(15)
+      .child(sizeLabel(report.bytes) + " · " + count + (count === 1 ? " file" : " files")))
+      .child(div().px(8).id("scratch-path").text_size(11).text_color(t.muted).truncate().text_ellipsis_middle()
+        .tooltip(report.root).child(tilde(report.root)))
+      .child(dimLine(t, "Read only. Select a file to reveal it in its folder."));
+    if (report.warnings?.length) {
+      body.child(div().px(8).text_size(12).whitespace_normal().text_color(t.ansi3)
+        .child("Suggestions paused. " + report.warnings.join(" ")));
+    }
+    if (!count) body.child(dimLine(t, report.exists ? "No regular files found." : "The scratch folder no longer exists."));
+    else {
+      body.child(dimLine(t, "Only copies and caches at least 30 days old qualify. Protected files can still expire under existing rules."));
+      body.children(Object.keys(SCRATCH_GROUPS).map(key => scratchGroup(view, review, key)));
+    }
+  }
+  return v_flex().id("scratch-review-body").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
+    .child(h_flex().flex_none().px(14).py(8).gap(8).items_center().border_b(1).border_color(t.border)
+      .child(smallButton(t, "scratch-back", "Back", (_e, cx) => host.closeReader(cx)))
+      .child(div().flex_1().min_w(0).truncate().font_semibold().child("Scratch cleanup"))
+      .child(smallButton(t, "scratch-refresh", "Refresh", (_e, cx) => host.reviewScratch(workspace, cx), !isLoading)))
+    .child(body)
+    .when(Boolean(host.note), el => el.child(host.noteLine(t)));
+}
+
 // Places
 
 // The label's tooltip shows where the role lands now. A place another tool
@@ -626,24 +743,10 @@ const PLACES_HELP = "The folder each kind of file is written to. A blank row kee
 
 // Setup that rarely changes, so it starts folded.
 function placesToggle(t, host) {
-  return h_flex()
-    .id("places-toggle")
-    .h(22)
-    .px(8)
-    .gap(6)
-    .items_center()
-    .rounded(6)
-    .cursor_pointer()
-    .text_size(11.5)
-    .font_medium()
-    .text_color(t.dim)
-    .hover((s) => s.bg(t.hover).text_color(t.muted))
-    .on_click((_e, cx) => {
-      host.showPlaces = !host.showPlaces;
-      cx.notify();
-    })
-    .child(svg(`mods/workspace-chrome/chevron-${host.showPlaces ? "down" : "right"}.svg`).size(10).flex_none())
-    .child("Where files go");
+  return disclosure(t, "places-toggle", "Where files go", host.showPlaces, (_e, cx) => {
+    host.showPlaces = !host.showPlaces;
+    cx.notify();
+  });
 }
 
 export function placesSection({ t, host, workspace, target }) {
@@ -670,10 +773,8 @@ export function placesSection({ t, host, workspace, target }) {
 // Record, a throwaway's stand-in for Current and Places
 
 export function recordSection({ t, host, workspace, now }) {
-  const context = isCurrentFor(host, workspace);
   const log = agentLogFor(host, workspace);
   const sessions = log ? [] : recordedSessions(workspace);
-  const scratch = context?.scratch ?? null;
   const artifacts = artifactRows(t, host, workspace, now, workspace.artifacts ?? []);
   return v_flex()
     .flex_none()
@@ -697,15 +798,6 @@ export function recordSection({ t, host, workspace, now }) {
           .child(div().flex_1().min_w(0).truncate().text_size(12).child([s.role, s.terminal].filter(Boolean).join(" · ") || "Session"))
           .child(div().flex_none().text_size(11).text_color(t.dim).child(s.sessionId.slice(0, 8))),
       ),
-    )
-    .child(div().px(8).pt(4).text_size(11).text_color(t.dim).child("Scratch folder"))
-    .child(
-      h_flex()
-        .px(8)
-        .gap(8)
-        .items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(context?.scratchExists ? t.foreground : t.dim).child(scratch ? tilde(scratch) : "None"))
-        .when(Boolean(context?.scratchExists), (el) => el.child(smallButton(t, "open-scratch", "Open folder", (_e, cx) => host.openFolder({ id: "scratch", path: scratch }, cx)))),
     )
     .child(div().px(8).pt(4).text_size(11).text_color(t.dim).child("Artifacts"))
     .when(artifacts.length === 0, (el) => el.child(dimLine(t, "None yet.")))

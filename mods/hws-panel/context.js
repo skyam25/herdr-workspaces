@@ -14,6 +14,31 @@ export const ROLE_DEFAULTS = {
   meetings: "Meeting notes, not set",
 };
 
+export const SCRATCH_GROUPS = { suggested: "Suggested cleanup", review: "Needs review", protected: "Protected" };
+
+// Reject an incomplete snapshot instead of showing misleading totals or
+// handing a path outside scratch to the desktop file manager.
+export function validScratchReport(report, workspaceId) {
+  const amount = n => Number.isFinite(n) && n >= 0;
+  if (report?.workspace !== workspaceId || typeof report.root !== "string" || !report.root.startsWith("/") ||
+      !Array.isArray(report.items) || !amount(report.bytes) || !Array.isArray(report.warnings)) return false;
+  const totals = new Map(Object.keys(SCRATCH_GROUPS).map(key => [key, { count: 0, bytes: 0 }]));
+  let bytes = 0;
+  for (const item of report.items) {
+    const total = totals.get(item?.group);
+    if (!total || typeof item.path !== "string" || item.path.split("/").some(part => !part || part === "." || part === "..") ||
+        !amount(item.size) || !Number.isFinite(item.modifiedAt) || typeof item.reason !== "string") return false;
+    total.count++;
+    total.bytes += item.size;
+    bytes += item.size;
+  }
+  for (const [key, total] of totals) {
+    const group = report.groups?.[key];
+    if (group?.count !== total.count || group.bytes !== total.bytes) return false;
+  }
+  return bytes === report.bytes && (!report.warnings.length || !report.groups.suggested.count);
+}
+
 // Above this many items behind, the dot reads stale.
 const STALE_ABOVE = 5;
 

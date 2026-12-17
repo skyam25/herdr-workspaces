@@ -522,8 +522,8 @@ test("panel shows the workspace, surfaces and artifacts newest first, and no Age
   assert.match(text, /Open now.*flow.*sketch · Claude Code/);
   assert.doesNotMatch(text, /Agents|planner|t13/);
   assert.equal(m.has("agent-t13"), false);
-  assert.ok(text.indexOf("Notes") < text.indexOf("older"));
-  assert.ok(text.indexOf("older") < text.indexOf("Artifacts"));
+  assert.ok(text.indexOf("Notes") < text.indexOf(" | older |"));
+  assert.ok(text.indexOf(" | older |") < text.indexOf("Artifacts"));
   assert.match(text, /newer \| sketch · /);
   await m.click("surface-s1");
   assert.deepEqual(H.runs.at(-1), { name: "pane.focus", args: { pane: "p9" } });
@@ -629,10 +629,10 @@ test("the header has no New board, New note or agent hint, and keeps Instruction
   assert.doesNotMatch(m.text(), /Archive workspace|Close workspace/);
 });
 
-test("with no instructions the header says so beside Instructions…", async () => {
+test("an empty instructions line offers to add them", async () => {
   inWorkspace({ ...APP, instructions: "" });
   const m = await mount("hws-panel", {});
-  assert.match(m.text(), /No instructions yet \| Instructions…/);
+  assert.match(m.text(), /Add instructions… \| Search…/);
 });
 
 test("the agent stays the target when the panel takes focus", async () => {
@@ -1182,7 +1182,7 @@ test("a sketch's title and Open reopen it on a board, tied to the panel's agent"
   await m.settle();
   const reopen = ["surface", "open", "--type", "board", "--artifact", "new", "--terminal", "t13", "--json"];
   assert.deepEqual(args(H).filter((a) => a[0] === "surface").at(-1), reopen);
-  assert.equal(H.calls.some((c) => c.command === "test"), false);
+  assert.deepEqual(H.calls.filter((c) => c.command === "test").map(c => c.args), [["-d", STATUS.places.scratch]]);
   await m.click("artifact-open-new");
   await m.settle();
   assert.deepEqual(args(H).filter((a) => a[0] === "surface").length, 2);
@@ -1259,12 +1259,137 @@ test("the header says where a workspace runs and keeps its files on two lines, w
   assert.equal(panelText(panelById(m, "header-files-in")), "Files in | ~/Projects/checkout/05/p1");
 });
 
+test("Scratch opens the resolved path directly, even with the places editor folded", async () => {
+  const scratch = "/Users/me/Work files/checkout/tmp & drafts";
+  const workspace = { ...KEPT, home: "/Users/me/Work files/checkout", places: { scratch: "tmp & drafts" } };
+  const H = kept({}, { list: [workspace], "tidy status": { ...STATUS, places: { ...STATUS.places, scratch } } });
+  const m = await mount("hws-panel", {});
+  assert.equal(m.has("place-scratch"), false);
+  assert.equal(panelText(panelById(m, "header-scratch")), "Scratch folder | ~/Work files/checkout/tmp & drafts | Review… | Open");
+  await m.click("open-scratch");
+  assert.deepEqual(H.calls.at(-1), { command: "open", args: [scratch] });
+  assert.equal(args(H).some(a => a[0] === "place"), false);
+});
+
+const SCRATCH_REPORT = {
+  workspace: KEPT.id, root: STATUS.places.scratch, exists: true, bytes: 3072, warnings: [],
+  groups: { suggested: { count: 1, bytes: 1024 }, review: { count: 0, bytes: 0 }, protected: { count: 1, bytes: 2048 } },
+  items: [
+    { path: "Notes/Project A.md", group: "protected", size: 2048, modifiedAt: NOW, reason: "Referenced in session history" },
+    { path: "copy.pdf", group: "suggested", size: 1024, modifiedAt: NOW - 32 * 86400000, reason: "Identical to saved artifact" },
+  ],
+};
+
+test("scratch review runs on demand, reports storage, and reveals a file without changing it", async () => {
+  const H = kept({}, { "scratch review": SCRATCH_REPORT });
+  const m = await mount("hws-panel", {});
+  assert.equal(args(H).some(a => a[0] === "scratch"), false);
+  await m.click("scratch-review");
+  assert.deepEqual(args(H).at(-1), ["scratch", "review", "--workspace", KEPT.id, "--json"]);
+  assert.match(m.text(), /3.0 KB · 2 files.*Suggested cleanup · 1.*copy.pdf.*Identical.*32d ago.*Needs review · 0.*Protected · 1/);
+  assert.doesNotMatch(m.text(), /Project A|Move to Trash/);
+  await m.click("scratch-protected");
+  assert.match(m.text(), /Project A.md.*Referenced in session history/);
+  await m.click("scratch-protected-0");
+  assert.deepEqual(H.calls.at(-1), { command: "open", args: ["-R", STATUS.places.scratch + "/Notes/Project A.md"] });
+  const empty = { count: 0, bytes: 0 };
+  H.hws["scratch review"] = { ...SCRATCH_REPORT, warnings: ["Incomplete."], items: [], bytes: 0,
+    groups: { suggested: empty, review: empty, protected: empty } };
+  await m.click("scratch-refresh");
+  assert.match(m.text(), /0 B · 0 files.*Suggestions paused.*Incomplete.*No regular files/);
+  await m.click("scratch-back");
+  assert.ok(m.has("open-scratch"));
+});
+
+test("scratch review rejects a mismatched report, can retry and clears on space change", async () => {
+  const H = kept({}, { "scratch review": { ...SCRATCH_REPORT, workspace: "another" } });
+  const m = await mount("hws-panel", {});
+  await m.click("scratch-review");
+  assert.match(m.text(), /Could not verify/);
+  assert.doesNotMatch(m.text(), /copy.pdf/);
+  H.hws["scratch review"] = { fail: "Unreadable folder" };
+  await m.click("scratch-refresh");
+  assert.match(m.text(), /Unreadable folder/);
+  H.hws["scratch review"] = SCRATCH_REPORT;
+  await m.click("scratch-refresh");
+  assert.match(m.text(), /copy.pdf/);
+  H.focused.space = "other";
+  assert.equal(m.has("scratch-review-body"), false);
+  assert.equal(m.view.reading, null);
+});
+
+test("incomplete scratch results and unsafe paths never expose a reveal action", async () => {
+  const H = kept({}, { "scratch review": { ...SCRATCH_REPORT, groups: {} } });
+  const m = await mount("hws-panel", {});
+  await m.click("scratch-review");
+  assert.match(m.text(), /Could not verify/);
+  for (const path of ["../escape", "a/../escape", "/outside", ""]) {
+    H.hws["scratch review"] = { ...SCRATCH_REPORT, items: SCRATCH_REPORT.items.map(item => ({ ...item, path })) };
+    await m.click("scratch-refresh");
+    assert.match(m.text(), /Could not verify/);
+    assert.equal(m.has("scratch-suggested-0"), false);
+  }
+  H.hws["scratch review"] = { ...SCRATCH_REPORT, root: STATUS.places.scratch + "/" };
+  await m.click("scratch-refresh");
+  await m.click("scratch-suggested-0");
+  assert.deepEqual(H.calls.at(-1), { command: "open", args: ["-R", STATUS.places.scratch + "/copy.pdf"] });
+  m.view.reading.review = { workspaceId: KEPT.id, error: "", isLoading: false };
+  assert.match(m.text(), /Could not review the scratch folder/);
+  await m.click("scratch-back");
+  assert.ok(m.has("scratch-review"));
+});
+
+test("missing scratch is created only on request, then opens through the desktop", async () => {
+  const scratch = STATUS.places.scratch;
+  const missingDirs = new Set([scratch]);
+  const H = kept({ missingDirs, window: { platform: "linux" } }, {
+    "place scratch": () => { missingDirs.clear(); return { path: scratch }; },
+  });
+  const m = await mount("hws-panel", {});
+  assert.equal(panelText(panelById(m, "open-scratch")), "Create & open");
+  assert.equal(args(H).some(a => a[0] === "place"), false);
+  await m.click("open-scratch");
+  assert.deepEqual(args(H).filter(a => a[0] === "place"), [["place", "scratch", "--workspace", KEPT.id, "--json"]]);
+  assert.deepEqual(H.calls.find(c => c.command === "xdg-open").args, [scratch]);
+  assert.equal(panelText(panelById(m, "open-scratch")), "Open");
+});
+
+test("scratch respects external writers, failed lookups and space changes", async () => {
+  const status = { ...STATUS, writers: { scratch: "other" } };
+  const H = kept({ missingDirs: new Set([STATUS.places.scratch]) }, { "tidy status": status });
+  const m = await mount("hws-panel", {});
+  assert.equal(m.has("open-scratch"), false);
+  H.missingDirs.clear();
+  await m.fireTimer(20000);
+  await m.click("open-scratch");
+  assert.deepEqual(H.calls.at(-1), { command: "open", args: [STATUS.places.scratch] });
+  assert.equal(args(H).some(a => a[0] === "place"), false);
+  const other = { ...KEPT, id: "w2", spaces: ["other"] };
+  m.view.manifests.push(other);
+  H.hws.list = [other];
+  H.hws["tidy status"] = { fail: "offline" };
+  H.focused.space = "other";
+  assert.equal(m.has("open-scratch"), false);
+  await m.settle();
+  assert.match(m.text(), /Scratch folder unavailable/);
+  assert.equal(m.has("open-scratch"), false);
+});
+
+test("failed scratch creation reports the error without opening anything", async () => {
+  const H = kept({ missingDirs: new Set([STATUS.places.scratch]) }, { "place scratch": { fail: "Permission denied" } });
+  const m = await mount("hws-panel", {});
+  await m.click("open-scratch");
+  assert.match(m.text(), /Permission denied/);
+  assert.equal(H.calls.some(c => c.command === "open"), false);
+});
+
 test("the header groups what the workspace is apart from how its context stands", async () => {
   kept();
   const m = await mount("hws-panel", {});
   const identity = panelText(panelById(m, "header-identity"));
   const state = panelText(panelById(m, "header-state"));
-  assert.match(identity, /^checkout demo \| deciding \| ··· \| ~\/Projects\/checkout \| Ship the demo \| Instructions…$/);
+  assert.match(identity, /^checkout demo \| deciding \| ··· \| Project \| ~\/Projects\/checkout \| Scratch folder/);
+  assert.match(identity, /Ship the demo \| Instructions… \| Search…$/);
   assert.match(state, /Tidy.*Open note.*Tasks/);
   assert.doesNotMatch(state, /Instructions|deciding/);
 });
@@ -1500,6 +1625,44 @@ test("a file an agent wrote straight into the notes place lists under Notes", as
   assert.match(m.text(), /Notes.*odg-briefing\.md.*Artifacts \| None yet\./);
 });
 
+test("file previews, superseded lists and folded sections work independently and reset on a space change", async () => {
+  const files = Array.from({ length: 8 }, (_, i) => ({ ...KEPT.artifacts[2], id: "file" + i, createdAt: i }));
+  const older = { ...files[0], id: "archive", status: "superseded" };
+  const H = kept({}, { list: [{ ...KEPT, artifacts: [KEPT.artifacts[0], ...files, older] }] });
+  const m = await mount("hws-panel", {});
+  assert.equal(panelText(panelById(m, "artifacts-toggle")), "Artifacts | 9");
+  assert.ok(m.text().indexOf("Artifacts") < m.text().indexOf("Current note"));
+  assert.equal(m.has("open-file3"), true);
+  assert.equal(m.has("open-file2"), false);
+  await m.click("files-more");
+  assert.equal(m.has("open-file0"), true);
+  await m.click("superseded-toggle");
+  assert.equal(m.has("open-archive"), true);
+  assert.equal(m.has("open-old"), false);
+  await m.click("artifacts-toggle");
+  assert.equal(m.has("open-file7"), false);
+  assert.equal(m.has("notes-toggle"), true);
+  await m.click("current-toggle");
+  assert.equal(m.has("cite-8-0"), false);
+  await m.click("since-toggle");
+  assert.equal(m.has("since-0"), false);
+  H.focused.space = "other";
+  m.render();
+  H.focused.space = "spc1";
+  m.render();
+  assert.equal(m.has("open-file7"), true);
+  assert.equal(m.has("open-file0"), false);
+  assert.equal(m.has("open-archive"), false);
+  assert.equal(m.has("since-0"), true);
+});
+
+test("a current note with no backlog drops the all-zero activity section", async () => {
+  kept({}, { "tidy status": { ...STATUS, items: [], behind: { cards: 0, commits: 0, sessions: 0, artifacts: 0 } } });
+  const m = await mount("hws-panel", {});
+  assert.equal(m.has("since-toggle"), false);
+  assert.equal(m.has("current-toggle"), true);
+});
+
 test("artifact rows chip only a status worth noticing and fold superseded ones", async () => {
   kept();
   const m = await mount("hws-panel", {});
@@ -1623,7 +1786,7 @@ test("a throwaway shows its Record and Promote, and reads no freshness", async (
   const H = inWorkspace(record, { hws: { list: [record] } });
   const m = await mount("hws-panel", {});
   const text = m.text();
-  assert.match(text, /Record.*Sessions.*t13 \| aaaabbbb.*Scratch folder.*\/state\/workspaces\/spc1\/scratch.*Artifacts.*ideas.*Promote/);
+  assert.match(text, /Scratch folder.*\/state\/workspaces\/spc1\/scratch.*Record.*Sessions.*t13 \| aaaabbbb.*Artifacts.*ideas.*Promote/);
   assert.equal(text.includes("~/Projects/checkout"), false);
   assert.equal(text.split("/state/workspaces/spc1/scratch").length, 2);
   assert.equal(/Not in the note yet|Where files go|Open note/.test(text), false);

@@ -1,6 +1,26 @@
 # Next steps
 
-Handoff updated December 16, 2026. See the [README](../README.md) for setup, [guide](GUIDE.md) for workflows and [contract](CONTRACT.md) for interfaces.
+Handoff updated December 17, 2026. See the [README](../README.md) for setup, [guide](GUIDE.md) for workflows and [contract](CONTRACT.md) for interfaces.
+
+## Read-only scratch review and throwaway activity
+
+December 17, 2026 on macOS 27.2.1, Node 26.15.0, Herdr 0.1.21 and herdr-core 0.1.23. The [CLI](../core/commands/scratch.js) and [panel](../mods/hws-panel/sections.js) use an on-demand [read-only review](GUIDE.md#review-scratch-storage). No real workspaces were scanned for cleanup. After the review fixes, the full CLI suite passed 685 tests with one Linux-only Trash check skipped and all 626 mod tests passed. All 101 [native states and controls](../mods/test/forced-check.mjs) behaved as expected. [Panel simulations](../mods/test/simulate.test.mjs) used fake desktop commands.
+
+Two independent Antigravity CLI reviews used a separate named Herdr core with temporary state and only the relevant source excerpts and tests. The first socket path exceeded macOS limits. A shorter temporary state path worked. The first panel review timed out after four minutes. A focused retry succeeded. Local transcripts are in `.herdr-workspace/reviews/2026-12-17-scratch/`.
+
+- The CLI review identified ambiguous and unverifiable Codex logs that could still permit automatic closure, and path aliases that could make a file appear to duplicate itself. The fixes defer closure on conflicting logs, resolve relative paths and compare file identities. The [retirement tests](../core/test/retired.test.js) and [scratch tests](../core/test/scratch-review.test.js) passed all 44 checks after these changes.
+- The same review flagged unnecessary reads. The scanner now skips external writers, prepares filename variants once and stops checking references at the limit. Only old, unselected throwaways with quiet live spaces need a Codex lookup.
+- The panel review found that incomplete reports and empty errors could break the view, and an invalid relative path could escape scratch. [Report validation](../mods/hws-panel/context.js) now checks groups, totals and relative paths before displaying results. The panel supplies a fallback error and normalizes trailing slashes.
+
+All 21 focused native panel states passed again after those fixes. The installed module matched the checkout. Native checks reported the usual reload timer warning and the app retained the two existing remote connection errors. No live Finder actions or visual inspection of the populated panel.
+
+## Workspace panel and scratch folders
+
+December 17, 2026 on macOS 27.2.1, Node 26.15.0 and Herdr 0.1.21. All 623 mod tests passed, including [file previews, folding, opening scratch and handling missing paths](../mods/test/simulate.test.mjs). The first run exposed outdated header and order expectations. The sandbox blocked private pasteboard and process tests, which passed on rerun. The [panel](../mods/hws-panel/main.js) passed native validation with a reload timer warning.
+
+The [native state checks](../mods/test/forced-check.mjs) exposed a throwaway fixture that expanded the superseded list before the panel initialized it. The other 99 states and controls behaved as expected. The corrected fixture passed on its own. The installed panel matched the checkout and passed validation. The running window retained its layout and focus, with the same two remote connection timeouts. Its active space was outside a workspace, so the live flyout was not visually checked.
+
+The CLI checks passed 118 tests with one Linux-only skip across [scratch](../core/test/scratch.test.js), [places](../core/test/places.test.js), [throwaway expiry](../core/test/retired.test.js), [lifetime](../core/test/lifetime.test.js), [archive](../core/test/archive.test.js) and [lifecycle](../core/test/lifecycle.test.js). These used isolated workspaces. Finder and Linux file-manager launches were simulated.
 
 ## Sidebar ordering
 
