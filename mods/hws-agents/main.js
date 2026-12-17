@@ -1,8 +1,9 @@
-// Agents in grouped or priority views; parents take their most urgent sub-agent's place.
+// Agents in grouped, manual or priority views. Parents take their most urgent sub-agent's place.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { Flipped } from "./flipped.js";
+import { dragList, draggable } from "./reorder.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
 
 function find(node, id) {
@@ -85,6 +86,7 @@ const kidStatus = (k, listed) => {
 const SORTS = [
   { id: "priority", label: "Priority", icon: "clock" },
   { id: "grouped", label: "Grouped by space", icon: "layers" },
+  { id: "manual", label: "Manual by space", icon: "square-pen" },
 ];
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", 1: "Idle" };
@@ -108,6 +110,7 @@ export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu) return;
     this.folded = new Set();
+    this.orders = new Map();
     this.flipped = new Flipped();
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
@@ -154,6 +157,28 @@ export default class Agents extends View {
     this.pendingPins = pending;
     if (pending.length) localStorage.setItem("pins", JSON.stringify(pending));
     else localStorage.removeItem("pins");
+  }
+
+  // Keep new agents in tab order after the saved ones. Chat and Terminal
+  // share an address, even when switching views changes the pane.
+  manualOrder(space, members) {
+    if (!this.orders.has(space)) {
+      let saved;
+      try { saved = JSON.parse(localStorage.getItem(`order.${space}`)); } catch {}
+      this.orders.set(space, Array.isArray(saved) ? saved : []);
+    }
+    const saved = this.orders.get(space);
+    const rank = new Map(saved.map((address, i) => [address, i]));
+    members.sort((a, b) => (rank.get(a.address) ?? saved.length) - (rank.get(b.address) ?? saved.length));
+    return members.map((a) => a.address);
+  }
+
+  moveAgent(space, order, from, target, before, cx) {
+    const next = order.filter((address) => address !== from);
+    next.splice(next.indexOf(target) + (before ? 0 : 1), 0, from);
+    this.orders.set(space, next);
+    localStorage.setItem(`order.${space}`, JSON.stringify(next));
+    cx.notify();
   }
 
   since(a) {
@@ -278,7 +303,17 @@ export default class Agents extends View {
     const rankOf = (a) => urgency.get(a.address);
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
     const pinned = list.filter((a) => a.pinned);
-    const rest = list.filter((a) => !a.pinned);
+    let rest = list.filter((a) => !a.pinned);
+    const orders = new Map();
+    if (sort.id === "manual") {
+      const bySpace = new Map();
+      for (const a of rest) {
+        if (!bySpace.has(a.space)) bySpace.set(a.space, []);
+        bySpace.get(a.space).push(a);
+      }
+      for (const [space, members] of bySpace) orders.set(space, this.manualOrder(space, members));
+      rest = [...bySpace.values()].flat();
+    }
     list = [...pinned, ...rest];
 
     // agent.next, agent.prev and agent.select can only reach agents with a pane.
@@ -363,6 +398,8 @@ export default class Agents extends View {
       const when = this.since(a);
       const idle = a.status === "idle" && !a.focused;
       const isPinned = a.pinned;
+      const order = !isPinned && orders.get(a.space);
+      const dragging = this.drag?.moved;
       const pin = div()
         .id(`pin-${a.address}`)
         .flex_none()
@@ -372,6 +409,7 @@ export default class Agents extends View {
         .cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .tooltip(isPinned ? "Unpin" : "Pin to the top")
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => {
           cx.stop_propagation();
           run("terminal.pin", { terminal: a.address, pinned: !isPinned });
@@ -400,7 +438,10 @@ export default class Agents extends View {
           else if (this.hovered === a.address) this.hovered = null;
           cx.notify();
         })
-        .on_click(() => showAgent(a))
+        .when(order?.length > 1, el => draggable(el, t, this, a.space, a.address, order, 4, (from, before, cx) =>
+          this.moveAgent(a.space, order, from, a.address, before, cx)))
+        .on_click(() => { if (!dragging) showAgent(a); })
+        .when(order?.length > 1, el => el.child(div().id(`grip-${a.address}`).cursor_grab().text_color(t.dim).child("⠿").tooltip("Drag to reorder in this space")))
         .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`)
           .when(subs.length > 0, el => el.on_click((_e, cx) => {
             cx.stop_propagation();
@@ -412,7 +453,7 @@ export default class Agents extends View {
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
         .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
-        .when(this.hovered === a.address, el => el.child(pin))
+        .when(this.hovered === a.address && !dragging, el => el.child(pin))
         .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
         .child(this.status(t, a, byPriority && !isPinned));
     };
@@ -491,7 +532,7 @@ export default class Agents extends View {
       .when(list.length === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
-      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))
+      .child(dragList(v_flex().id("ag-list"), this).flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))
       .when(collapsed, (el) =>
         el.child(
           h_flex()

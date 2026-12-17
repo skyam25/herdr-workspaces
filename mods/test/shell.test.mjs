@@ -89,6 +89,56 @@ test("a flipped agent sits with its tab and the grouped view keeps its neighbour
   assert.deepEqual(H.agentOrder, ["t1", "t2", "t3", "t4", "t5"], "agent.next follows agents with a pane only");
 });
 
+test("the two sidebar lists use the same drag behavior", () => {
+  assert.equal(read("hws-agents/reorder.js"), read("hws-panel/reorder.js"));
+});
+
+test("manual agent order stays in a space and follows agents across Chat, status changes and reloads", async () => {
+  const H = shell({ ...sevenAgents(), sharedValues: { "agents.sort": "manual" } });
+  const view = await mount("hws-agents");
+  const drag = (from, to, y) => {
+    const target = () => byId(view, `ag-${to}`);
+    byId(view, `ag-${from}`).handlers.on_mouse_down_left({ position: { y: 100 } }, view.cx);
+    const e = { position: { y }, pressed_button: "left" };
+    target().handlers.on_mouse_move(e, view.cx);
+    const marked = nodes(target()).some(n => n.bg === "color:accent");
+    target().handlers.on_mouse_up_left(e, view.cx);
+    return marked;
+  };
+  assert.equal(drag("t3", "t1", 10), true);
+  assert.equal(drag("t8", "t1", 40), true);
+  assert.equal(drag("t4", "t5", 130), true);
+  assert.equal(drag("t3", "t4", 210), false);
+  const expected = ["ag-t3", "ag-t8", "ag-t1", "ag-t2", "ag-t5", "ag-t4", "ag-t9"];
+  assert.deepEqual(agentIds(view), expected);
+  assert.deepEqual(H.agentOrder, ["t3", "t1", "t2", "t5", "t4"]);
+  assert.deepEqual(H.runs, []);
+  H.agents[1].status = "blocked";
+  H.sharedValues["agents.sort"] = "grouped";
+  assert.equal(agentIds(view)[0], "ag-t1");
+  H.sharedValues["agents.sort"] = "priority";
+  assert.equal(byId(view, "ag-t1").handlers.on_mouse_down_left, undefined);
+  H.sharedValues["agents.sort"] = "manual";
+  const again = await mount("hws-agents");
+  assert.deepEqual(agentIds(again), expected);
+  H.agents.push(listed("t8", "tb1", "spc1"), listed("t10", "tb1", "spc1"));
+  assert.deepEqual(agentIds(again).slice(0, 5), [...expected.slice(0, 4), "ag-t10"]);
+  assert.deepEqual(H.agentOrder.slice(0, 5), ["t3", "t8", "t1", "t2", "t10"]);
+  H.agents[1].pinned = true;
+  assert.equal(agentIds(again)[0], "ag-t2");
+  assert.equal(byId(again, "ag-t2").handlers.on_mouse_down_left, undefined);
+  await again.click("ag-t1");
+  assert.deepEqual(H.runs, [{ name: "pane.focus", args: { pane: "p-t1" } }]);
+});
+
+test("the sort menu offers manual ordering without changing the default", async () => {
+  const H = shell({ sharedSets: [] });
+  const view = await mount("hws-agents", { sortMenu: true, overlay: "o" });
+  assert.match(view.text(), /Priority.*Grouped by space.*Manual by space/);
+  await view.click("sort-manual");
+  assert.deepEqual(H.sharedSets, [{ key: "agents.sort", value: "manual" }]);
+});
+
 test("a flipped agent's shape matches agents()", async () => {
   shell({
     agents: [],

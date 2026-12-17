@@ -15,7 +15,7 @@ After a Herdr update, `node mods/sync-forks.mjs` reports which forks are behind,
 - `hws-chat/addons.js` turns off voice, reactions, artifacts, task browser, Autopilot, machine sync and usage insights.
 - `hws-pane` drops Autopilot and Assistant slots and runs the parked-agent sweep.
 - `hws-tabs` adds the Tasks, Workspace and Outputs buttons and the Tasks waiting badge, and shows flipped agents' status and titles on tabs, through `flipped.js` and `tabtitle.js`.
-- `hws-agents` lists flipped agents, found with `flipped.js`, and sends their rows and sub-agent rows to the chat pane. `agent.next` and `agent.prev` skip flipped agents.
+- `hws-agents` lists flipped agents, found with `flipped.js`, and sends their rows and sub-agent rows to the chat pane. Manual by space lets users drag agent rows within their space. `agent.next` and `agent.prev` follow the chosen order and skip flipped agents.
 - `hws-spaces` hides local spaces listed in `hws.workspace.spaces` and then heads its list Other spaces. It draws a top border. Right-clicking a local space opens `hws-panel`'s space menu, and a remote space keeps Herdr's menu. It starts no `hc` or `git` runs during `herdr-app check`.
 - `hws-chat` shows the CLI's status lines under the box, in `statusline.js`.
 - `hws-chat` reads the macOS clipboard and accepts Finder's copied files, in `clipboard.js` and `attach.js`.

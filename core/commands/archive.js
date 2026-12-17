@@ -47,7 +47,9 @@ function savedTabs(manifest, tab) {
 }
 
 function snapshot(manifest, spaces) {
-  return spaces.map((space) => ({
+  // Herdr's global order can differ from the workspace's sidebar order.
+  const byId = new Map(spaces.map((space) => [space.id, space]));
+  return manifest.spaces.map((id) => byId.get(id)).filter(Boolean).map((space) => ({
     name: space.name,
     folder: space.folder ?? null,
     board: space.id === manifest.board?.space,

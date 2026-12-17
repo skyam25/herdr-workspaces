@@ -1,6 +1,12 @@
 # Next steps
 
-Handoff updated December 14, 2026. See the [README](../README.md) for setup, [guide](GUIDE.md) for workflows and [contract](CONTRACT.md) for interfaces.
+Handoff updated December 16, 2026. See the [README](../README.md) for setup, [guide](GUIDE.md) for workflows and [contract](CONTRACT.md) for interfaces.
+
+## Sidebar ordering
+
+December 16, 2026 on macOS 27.2.1, Node 26.15.0 and Herdr 0.1.21. The CLI suite passed 677 tests with one Linux-only Trash skip. The [space tests](../core/test/spaces.test.js) cover both directions, workspace boundaries, Tasks and archive restoration with fake Herdr. All 617 mod tests passed, including [drag cancellation and menus](../mods/test/simulate.test.mjs) and [agent order, Chat, pins and navigation](../mods/test/shell.test.mjs).
+
+The sandbox blocked process lookup tests and stalled the first native check. Rechecked outside the sandbox. All 99 [forced states and controls](../mods/test/forced-check.mjs) behaved as expected. Both mods passed native validation before and after installation with reload timer warnings. All five installed files matched the checkout. Herdr kept its layout and focus, with the same two existing remote connection timeouts. The [ordering controls](GUIDE.md#reorder-the-sidebar) were tested with simulated gestures. No live pointer interaction or changes to the user's sort choice.
 
 ## Cockpit-style docking
 

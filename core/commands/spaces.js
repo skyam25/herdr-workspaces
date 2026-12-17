@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 
 import { logSpaceAgents } from '../agents.js';
-import { HwsError } from '../errors.js';
+import { HwsError, UsageError } from '../errors.js';
 import { act, keepingSelection, listLive, requireLive } from '../herdr.js';
 import { withLock } from '../lock.js';
 import { listManifests, manifestOfSpace, readManifest, updateManifest } from '../manifest.js';
@@ -73,6 +73,30 @@ export function spaceMove(flags) {
   logSpaceAgents(target.id, space);
   if (ownBoard) moveCards(ownBoard, target.id);
   return { data, text: `moved ${space.name} to ${target.name}` };
+}
+
+// A drop names both rows, so a stale sidebar cannot move a space into another
+// workspace or overwrite a concurrent addition. Check membership under the lock.
+export function spaceReorder(flags) {
+  const { id } = workspaceByRef(requireFlag(flags, 'workspace'));
+  const space = requireFlag(flags, 'space');
+  if (Boolean(flags.before) === Boolean(flags.after)) throw new UsageError('pass either --before or --after');
+  const target = flags.before || flags.after;
+  if (space === target) throw new UsageError('choose a different space as the target');
+  const saved = updateManifest(id, (draft) => {
+    requireNotArchived(draft);
+    const board = draft.board?.space;
+    const order = draft.spaces.filter((s) => s !== board);
+    for (const row of [space, target]) {
+      if (row === board) throw new HwsError('Tasks stays at the top of the workspace');
+      if (!order.includes(row)) throw new HwsError(`space ${row} is not in ${draft.name}`);
+    }
+    order.splice(order.indexOf(space), 1);
+    order.splice(order.indexOf(target) + (flags.after ? 1 : 0), 0, space);
+    let next = 0;
+    draft.spaces = draft.spaces.map((s) => s === board ? s : order[next++]);
+  });
+  return { data: { workspace: id, spaces: saved.spaces }, text: `reordered spaces in ${saved.name}` };
 }
 
 export function spaceRemove(flags) {
