@@ -36,6 +36,43 @@ test('space add opens a separate space in the workspace folder', (t) => {
   assert.deepEqual(box.actions().at(-1), ['herdr-app', 'do', 'space.new', '--name', 'web', '--folder', manifest.folder]);
 });
 
+test('reordering moves one row, keeps Tasks in its slot and survives reload and restore', (t) => {
+  const box = sandbox(t);
+  const { manifest, second } = workspaceWithTwoSpaces(box);
+  const workspace = ['--workspace', manifest.id];
+  const board = box.json(['board', 'add', ...workspace]);
+  const third = box.json(['space', 'add', ...workspace, '--name', 'tests']).space;
+  const before = box.manifest(manifest.id);
+  const reorder = ['space', 'reorder', ...workspace, '--space'];
+  box.clearCalls();
+  const up = box.json([...reorder, third, '--before', manifest.id]);
+  assert.deepEqual(up, { workspace: manifest.id, spaces: [third, manifest.id, board.space, second] });
+  assert.deepEqual(box.manifest(manifest.id), { ...before, spaces: up.spaces });
+  box.json([...reorder, manifest.id, '--after', second]);
+  assert.deepEqual(box.json(['list'])[0].spaces, [third, second, board.space, manifest.id]);
+  assert.deepEqual(box.actions(), []);
+  box.json(['archive', ...workspace]);
+  const restored = box.json(['unarchive', ...workspace]);
+  const names = new Map(box.state().spaces.map((s) => [s.id, s.name]));
+  assert.deepEqual(restored.spaces.filter((s) => s !== restored.board.space).map((s) => names.get(s)), ['tests', 'web', 'demo']);
+});
+
+test('reorder rejects stale, foreign, Tasks and ambiguous drops without changing either workspace', (t) => {
+  const box = sandbox(t);
+  const { manifest, second } = workspaceWithTwoSpaces(box);
+  const { space: board } = box.json(['board', 'add', '--workspace', manifest.id]);
+  const other = box.app('other');
+  const before = box.manifest(manifest.id);
+  const reorder = ['space', 'reorder', '--workspace', manifest.id, '--space'];
+  for (const [from, target] of [[other.id, second], [second, other.id], [second, 'gone'], [board, second], [second, board]]) {
+    assert.equal(box.hws([...reorder, from, '--before', target]).code, 1);
+  }
+  assert.equal(box.hws([...reorder, second, '--before', manifest.id, '--after', manifest.id]).code, 2);
+  assert.equal(box.hws([...reorder, second, '--after', second]).code, 2);
+  assert.deepEqual(box.manifest(manifest.id), before);
+  assert.deepEqual(box.manifest(other.id).spaces, [other.id]);
+});
+
 test('every space in a workspace resolves to that workspace', (t) => {
   const box = sandbox(t);
   const { manifest } = workspaceWithTwoSpaces(box);

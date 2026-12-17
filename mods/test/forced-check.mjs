@@ -118,7 +118,7 @@ const linkedDialog = (s) => useLinked(s).replaceAll("props()", "__props()").repl
 const ENDED_CARD = { ...LINKED_CARD, terminal: "t22", addedBy: null, session: null };
 const endedDialog = (s) => useLinked(s).replaceAll("props()", "__props()").replace("if (this.id) this.load(cx);", `this.item = ${JSON.stringify(ENDED_CARD)}; this.column = "waiting"; this.owner = "agent";`);
 
-const SPACE_MENU = { view: "space-menu", space: "spc3", workspace: "spc1", workspaceName: "checkout demo", canLeave: true, overlay: "o" };
+const SPACE_MENU = { view: "space-menu", space: "spc3", workspace: "spc1", workspaceName: "checkout demo", canLeave: true, above: "spc1", below: "spc4", overlay: "o" };
 const MOVE_SPACE = { view: "move-space", id: "spc2", name: "a space with a name long enough to truncate in the heading", folder: "/w/docs", overlay: "o" };
 const unfiledFile = (viewProps) => ({ "unfiled.js": { header: `const __props = () => (${JSON.stringify(viewProps)});\n`, patch: (s) => s.replaceAll("props()", "__props()") } });
 const UNFILED = { view: "unfiled", overlay: "o" };
@@ -213,6 +213,12 @@ const VARIANTS = [
   { mod: "hws-panel", name: "sidebar-unfiled", props: { view: "sidebar" }, header: LIVE_HEADER, patch: (s) => s.replace("this.sidebar = startSidebar(cx);", `this.sidebar = { workspaces: [${JSON.stringify({ ...KEPT, spaces: ["spc1"] })}], problem: null, folded: new Set(), ahead: {}, fresh: {}, waiting: {}, unfiled: 4, openWindows: { spc1: ["s1", "s2"] } };`), files: { "sidebar.js": { header: 'const __spaces = () => [{ id: "spc1", name: "api", active: true, status: "working", tabs: [] }];\n', patch: (s) => s.replaceAll("spaces()", "__spaces()") } } },
   { mod: "hws-panel", name: "sidebar-unfiled-empty", props: { view: "sidebar" }, header: LIVE_HEADER, patch: (s) => s.replace("this.sidebar = startSidebar(cx);", "this.sidebar = { workspaces: [], archived: [], problem: null, folded: new Set(), unfiled: 1, openWindows: {} };"), files: { "sidebar.js": { header: "const __spaces = () => [];\n", patch: (s) => s.replaceAll("spaces()", "__spaces()") } } },
   { mod: "hws-panel", name: "sidebar-waiting-hover", props: { view: "sidebar" }, header: LIVE_HEADER, patch: (s) => s.replace("this.sidebar = startSidebar(cx);", `this.sidebar = { workspaces: [${JSON.stringify({ ...KEPT, spaces: ["spc1", "spc3", "spb"] })}], problem: null, folded: new Set(), ahead: {}, fresh: {}, waiting: { spc1: 3 }, hovered: "spc3", blockPx: 60 };`), files: { "sidebar.js": { header: 'const __spaces = () => [{ id: "spc1", name: "api", active: false, status: "idle", tabs: [] }, { id: "spc3", name: "web", active: true, status: null, tabs: [] }, { id: "spb", name: "Board", active: false, status: null, tabs: [] }];\n', patch: (s) => s.replaceAll("spaces()", "__spaces()") } } },
+  { mod: "hws-panel", name: "sidebar-reorder", props: { view: "sidebar" }, header: LIVE_HEADER,
+    patch: (s) => s.replace("this.sidebar = startSidebar(cx);", `this.sidebar = {
+      workspaces: [{ ...__MANIFEST, spaces: ["spc1", "spc3"] }], folded: new Set(),
+      drag: { group: "spc1", source: "spc3", over: "spc1", before: true, moved: true }
+    };`),
+    files: { "sidebar.js": { header: 'const __spaces = () => [{ id: "spc1", name: "api", tabs: [] }, { id: "spc3", name: "web", tabs: [] }];\n', patch: (s) => s.replaceAll("spaces()", "__spaces()") } } },
   { mod: "hws-panel", name: "sidebar", props: { view: "sidebar" }, header: LIVE_HEADER, patch: (s) => s.replace("this.sidebar = startSidebar(cx);", "this.sidebar = { workspaces: [__MANIFEST], problem: null, folded: new Set(), ahead: {}, fresh: {} };") },
   { mod: "hws-panel", name: "add-space", props: { view: "add-space", workspace: "spc1", name: "checkout demo", spaces: ["spc1"] }, header: LIVE_HEADER },
   { mod: "hws-panel", name: "sidebar-archived", props: { view: "sidebar" }, header: LIVE_HEADER, patch: (s) => s.replace("this.sidebar = startSidebar(cx);", `this.sidebar = { workspaces: [__MANIFEST], archived: [${JSON.stringify(KEPT)}], showArchived: true, problem: null, folded: new Set(), ahead: {}, fresh: {} };`) },
@@ -244,6 +250,10 @@ const VARIANTS = [
     return flipWorld(s).replace('shared("hws.tasks.waiting")', "({ spc1: 3 })");
   } },
   { mod: "hws-agents", name: "agents-flipped", props: {}, header: FLIP_HEADER, patch: (s) => flipWorld(s).replace("this.folded = new Set();", 'this.folded = new Set(); this.hovered = "t22";') },
+  { mod: "hws-agents", name: "agents-sort", props: { sortMenu: true, overlay: "o" } },
+  { mod: "hws-agents", name: "agents-manual", props: {}, header: FLIP_HEADER.replace(', "herdr.pinned": "1"', ''),
+    patch: (s) => flipWorld(s).replace('shared("agents.sort")', '"manual"').replace("this.folded = new Set();",
+      'this.folded = new Set(); this.drag = { group: "spc1", source: "t13", over: "t22", moved: true, before: false };') },
   { mod: "hws-agents", name: "agents-spaces-named", props: {}, header: FLIP_HEADER, patch: (s) => {
     const anchor = "const full = byPriority || isPinned;";
     if (!s.includes(anchor)) throw new Error(`hws-agents/main.js has no "${anchor}" to force a state on`);
@@ -267,7 +277,7 @@ for (const v of VARIANTS) {
   const dir = `${forced}/${v.name}`;
   mkdirSync(dir, { recursive: true });
   cpSync(`${root}${v.mod}/mod.json`, `${dir}/mod.json`);
-  for (const file of ["hws.js", "dock.js", "navigation.js", "picker.js", "search.js", "clipboard.js", "sidebar.js", "rowmenu.js", "spacemenu.js", "unread.js", "unfiled.js", "artifactmenu.js", "context.js", "sections.js", "cites.js", "flipped.js", "tabtitle.js", "board.js", "data.js", "open.js", "todo.js", "visible.js", "files.js", "link.js"]) {
+  for (const file of ["hws.js", "reorder.js", "dock.js", "navigation.js", "picker.js", "search.js", "clipboard.js", "sidebar.js", "rowmenu.js", "spacemenu.js", "unread.js", "unfiled.js", "artifactmenu.js", "context.js", "sections.js", "cites.js", "flipped.js", "tabtitle.js", "board.js", "data.js", "open.js", "todo.js", "visible.js", "files.js", "link.js"]) {
     if (existsSync(`${root}${v.mod}/${file}`)) cpSync(`${root}${v.mod}/${file}`, `${dir}/${file}`);
   }
   let source = readFileSync(`${root}${v.mod}/main.js`, "utf8").replaceAll("props()", "__props()");

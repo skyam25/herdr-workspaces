@@ -21,7 +21,7 @@ import { reviewChanges } from './commands/review-changes.js';
 import { search } from './commands/search.js';
 import { sessionRead, sessionSearch } from './commands/session.js';
 import { tidyApply, tidyStart, tidyStatus, tidyStop } from './commands/tidy.js';
-import { boardAdd, boardOpen, spaceAdd, spaceMatch, spaceMove, spaceRemove } from './commands/spaces.js';
+import { boardAdd, boardOpen, spaceAdd, spaceMatch, spaceMove, spaceRemove, spaceReorder } from './commands/spaces.js';
 import { surfaceDock, surfaceDiscard, surfaceDone, surfaceFocus, surfaceList, surfaceMode, surfaceMove, surfaceOpen, surfacePop, surfaceResume, surfaceCli, surfaceSave, surfaceSocket, surfaceTargets, unfiledList } from './commands/surface.js';
 import { todoArchive, todoAdd, todoCapture, todoClaim, todoEdit, todoList, todoMove, todoNext, todoNote, todoReply, todoResume, sessionOpen, todoSend, todoStart, todoStatus } from './commands/todo.js';
 import { view } from './commands/view.js';
@@ -45,6 +45,7 @@ const ROUTES = [
   { path: ['board', 'open'], run: boardOpen, options: { space: text } },
   { path: ['space', 'add'], run: spaceAdd, options: { workspace: text, name: text, folder: text } },
   { path: ['space', 'move'], run: spaceMove, options: { space: text, workspace: text } },
+  { path: ['space', 'reorder'], run: spaceReorder, options: { workspace: text, space: text, before: text, after: text } },
   { path: ['space', 'remove'], run: spaceRemove, options: { space: text } },
   { path: ['space', 'match'], run: spaceMatch, options: { space: text } },
   { path: ['current'], run: current, prunes: true, options: { terminal: text, line: flag } },

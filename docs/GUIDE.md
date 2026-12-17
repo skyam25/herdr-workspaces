@@ -30,6 +30,11 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 | Pane header | The terminal's address, such as `t94`, which a click copies. Chat or Terminal for an agent, and Resume or Show for its windows |
 | Surfaces | Sketch, note, review page, outline, questions. Done delivers, Pop out and Pop in move them, and Save keeps one from expiring |
 
+### Reorder the sidebar
+
+- In **Agents**, click the sort icon and choose **Manual by space**. Drag an unpinned agent up or down within its space. The line shows where it will land. This works in standalone spaces too. Switch back to **Priority** or **Grouped by space** at any time. Your manual order stays saved.
+- In **Workspaces**, drag a space within its workspace or right-click it and choose **Move up** or **Move down**. Tasks stays first. Each space keeps its tabs, agents and panes, and the workspace remembers the order when you archive and restore it.
+
 ## Where work goes
 
 The launcher asks for **Claude runs in**, the existing folder where shells start. **Workspace files in** is optional. If you choose a different existing folder, the workspace uses `CURRENT.md`, `notes/`, `artifacts/`, `scratch/`, `decisions/` and `history/` there by default. Otherwise each workspace gets its own directory under `.herdr-workspace/` in the project. Changing the folder later leaves existing files where they are.

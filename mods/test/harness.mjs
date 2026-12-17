@@ -20,8 +20,8 @@ export function element(kind, extra = {}) {
       if (key === "id") return (id) => { target.id = id; return proxy; };
       if (key === "when") return (cond, fn) => (cond ? fn(proxy) : proxy);
       if (key === "hover") return (fn) => { fn(element("style")); return proxy; };
-      if (key === "on_click" || key === "on_key_down" || key === "on_size_change" || key === "on_hover") return (fn) => { target.handlers[key] = fn; return proxy; };
-      if (key === "on_mouse_down" || key === "on_mouse_up") return (button, fn) => { target.handlers[`${key}_${button}`] = fn; return proxy; };
+      if (["on_click", "on_key_down", "on_size_change", "on_hover", "on_mouse_move", "on_window_mouse_move"].includes(key)) return (fn) => { target.handlers[key] = fn; return proxy; };
+      if (["on_mouse_down", "on_mouse_up", "on_window_mouse_up"].includes(key)) return (button, fn) => { target.handlers[`${key}_${button}`] = fn; return proxy; };
       if (key === "bg" || key === "opacity" || key === "w" || key === "h" || key === "text_color") return (value) => { target[key] = value; return proxy; };
       return () => proxy;
     },

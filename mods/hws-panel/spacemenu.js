@@ -11,7 +11,7 @@ import { isMarked, setMarked } from "./unread.js";
 const MOD = "hws-panel";
 
 // A popup is as tall as its items, and `height` is only the most.
-const MENU = { width: 210, height: 260 };
+const MENU = { width: 210, height: 320 };
 const MOVE_DIALOG = { width: 440, height: 420 };
 const WORKTREE_DIALOG = { width: 440, height: 260 };
 const WORKTREE_LIST_DIALOG = { width: 560, height: 480 };
@@ -39,7 +39,7 @@ async function checkout(folder) {
   return common.stdout.trim() === `${top.stdout.trim()}/.git` ? "main" : "linked";
 }
 
-// `target` is `{ space, workspace, workspaceName, canLeave }`. `workspace` is
+// `target` is `{ space, workspace, workspaceName, canLeave, above?, below? }`. `workspace` is
 // absent for a plain space. `canLeave` is true when the workspace has another
 // space and this one is not its Tasks space.
 export function openSpaceMenu(target) {
@@ -62,6 +62,16 @@ async function takeOut(target) {
   }
 }
 
+// The sidebar also watches the manifest for changes made from this popup.
+export async function reorderSpace(workspace, space, side, neighbor) {
+  try {
+    return await hws(["space", "reorder", "--workspace", workspace, "--space", space, side, neighbor]);
+  } catch (e) {
+    notify({ title: "Could not reorder spaces", body: message(e), level: "error" });
+    return null;
+  }
+}
+
 // A workspace's only space has nowhere to go, so it gets neither move item.
 function spaceMenuItems(target, git) {
   const id = target.space;
@@ -73,6 +83,8 @@ function spaceMenuItems(target, git) {
     { id: "rename", label: "Rename", hasLine: true, open: () => run("space.rename", { id }) },
     ...(git ? [worktree("new", "New worktree"), worktree("open", "Open worktree")] : []),
     ...(git === "linked" ? [worktree("remove", "Remove worktree")] : []),
+    ...(target.above ? [{ id: "up", label: "Move up", hasLine: true, open: () => reorderSpace(target.workspace, id, "--before", target.above) }] : []),
+    ...(target.below ? [{ id: "down", label: "Move down", hasLine: !target.above, open: () => reorderSpace(target.workspace, id, "--after", target.below) }] : []),
     ...(!isMember || target.canLeave ? [{ id: "move", label: "Move to workspace…", hasLine: true, open: () => openMoveSpace(id) }] : []),
     ...(isMember && target.canLeave ? [{ id: "leave", label: `Take out of ${target.workspaceName}`, open: () => takeOut(target) }] : []),
     { id: "close", label: "Close", hasLine: true, open: () => run("space.close", { id }) },

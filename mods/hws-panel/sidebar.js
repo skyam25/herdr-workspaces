@@ -9,7 +9,8 @@ import { freshness } from "./context.js";
 import { freshnessDot } from "./sections.js";
 import { showBoard } from "./cites.js";
 import { openConfirm, openRowMenu } from "./rowmenu.js";
-import { openSpaceMenu } from "./spacemenu.js";
+import { openSpaceMenu, reorderSpace } from "./spacemenu.js";
+import { dragList, draggable } from "./reorder.js";
 import { settleMarks, shownStatus } from "./unread.js";
 import { openUnfiled, unfiledOf } from "./unfiled.js";
 
@@ -369,6 +370,7 @@ export function startSidebar(cx) {
     windowPx: null,
     blockPx: null,
     hovered: null,
+    drag: null,
     heldPx: savedHeight(),
     fitPx: null,
     fitFrom: null,
@@ -498,10 +500,12 @@ function waitingBadge(t, workspace, count) {
     .tooltip(`${count} waiting on you`);
 }
 
-function spaceRow(t, state, workspace, space, canRemove) {
+function spaceRow(t, state, workspace, space, working) {
   const isBoard = workspace.board?.space === space.id;
   const waiting = isBoard ? (state.waiting?.[workspace.id] ?? 0) : 0;
-  const showsMinus = !isBoard && canRemove && state.hovered === space.id;
+  const movable = !isBoard && working.length > 1;
+  const dragging = state.drag?.moved;
+  const showControls = movable && state.hovered === space.id && !dragging;
   return h_flex()
     .id(`sidebar-space-${space.id}`)
     .h(SPACE_ROW_PX)
@@ -517,16 +521,33 @@ function spaceRow(t, state, workspace, space, canRemove) {
     .when(space.active, (el) => el.bg(t.selected))
     .when(!space.active, (el) => el.hover((s) => s.bg(t.hover)))
     .on_hover(trackHover(state, space.id))
-    .on_click(() => (isBoard ? showBoard(workspace.board) : run("space.select", { id: space.id })))
+    .when(movable, (el) => draggable(el, t, state, workspace.id, space.id, workspace.spaces, CHILD_INSET_PX, (from, before, cx) => {
+      cx.spawn(async (cx) => {
+        const saved = await reorderSpace(workspace.id, from, before ? "--before" : "--after", space.id);
+        if (saved?.spaces && state.workspaces.includes(workspace)) workspace.spaces = saved.spaces;
+        load(state, cx, { listOnly: true });
+        cx.notify();
+      });
+    }))
+    .on_click(() => {
+      if (dragging) return;
+      if (isBoard) showBoard(workspace.board);
+      else run("space.select", { id: space.id });
+    })
     .when(!isBoard, (el) => el.on_mouse_down("right", (_e, cx) => {
       cx.stop_propagation();
-      openSpaceMenu({ space: space.id, workspace: workspace.id, workspaceName: workspace.name, canLeave: canRemove });
+      const i = working.indexOf(space);
+      openSpaceMenu({ space: space.id, workspace: workspace.id, workspaceName: workspace.name, canLeave: movable,
+        ...(working[i - 1] && { above: working[i - 1].id }), ...(working[i + 1] && { below: working[i + 1].id }) });
     }))
+    .when(showControls, (el) => el.child(div().id(`sidebar-grip-${space.id}`).absolute().left(12).top(3).w(16).h(20).flex().items_center().justify_center()
+      .cursor_grab().text_color(t.dim).child("⠿").tooltip("Drag to reorder within this workspace")))
     .child(svg(isBoard ? "mods/hws-panel/board.svg" : icon("terminal")).size(12).flex_none())
     .child(div().flex_1().min_w(0).truncate().child(isBoard ? "Tasks" : space.name || workspace.name))
     .when(waiting > 0, (el) => el.child(waitingBadge(t, workspace, waiting)))
     .when(Boolean(shownStatus(space)), (el) => el.child(statusDot(t, shownStatus(space))))
-    .when(showsMinus, (el) => el.child(iconButton(t, `sidebar-remove-${space.id}`, "minus", 18, (cx) => removeSpace(state, space.id, cx)).tooltip("Take out of this workspace. The space stays open.")));
+    .when(showControls, (el) => el.child(iconButton(t, `sidebar-remove-${space.id}`, "minus", 18, (cx) => removeSpace(state, space.id, cx))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).tooltip("Take out of this workspace. The space stays open.")));
 }
 
 // Brings each of a workspace's open windows forward.
@@ -713,8 +734,8 @@ function rows(t, state) {
   const shown = spaces();
   const open = state.workspaces.flatMap((w) => {
     const members = membersOf(w, shown);
-    const canRemove = workingSpaces(w, members).length >= 2;
-    return [workspaceRow(t, state, w, members), ...shownChildren(state, w, members).map((space) => spaceRow(t, state, w, space, canRemove))];
+    const working = workingSpaces(w, members);
+    return [workspaceRow(t, state, w, members), ...shownChildren(state, w, members).map((space) => spaceRow(t, state, w, space, working))];
   });
   return [...unfiledRows(t, state), ...open, ...archivedRows(t, state)];
 }
@@ -722,8 +743,7 @@ function rows(t, state) {
 // The scrollbar paints only while the rows overflow.
 function list(t, state) {
   const isOver = Boolean(state.workspaces) && !state.problem && overflows(state);
-  return v_flex()
-    .id("sidebar-list")
+  return dragList(v_flex().id("sidebar-list"), state)
     .flex_1()
     .min_h(0)
     .px(8)

@@ -106,7 +106,7 @@ Standalone surfaces with no workspace use the workspace id `standalone`.
 }
 ```
 
-`id` is the first space's id and never changes, even after that space closes or leaves. A workspace made with `--space` from a space whose id already named a workspace takes a generated id, `ws` and twelve hex digits. `spaces` lists every space in the workspace. A manifest without it has only `id`. `board` is the workspace's Board space and its Board tab, absent until someone adds a Board.
+`id` is the founding space's id and never changes, even after that space moves, closes or leaves. A workspace made with `--space` from a space whose id already named a workspace takes a generated id, `ws` and twelve hex digits. `spaces` lists every space in the workspace and sets the sidebar order of its working spaces. Archive and restore preserve their order. A manifest without it has only `id`. `board` is the workspace's Board space and its Board tab, absent until someone adds a Board.
 
 | Field | Meaning |
 |---|---|
@@ -202,6 +202,7 @@ When `HC_SESSION` names a Herdr core other than `default` and `HWS_HOME` is not 
 | `hws board open --space S` | Finds the Board of S's workspace and prints `{workspace,space,tab}`, with null `space` and `tab` when it has none. Prints `{"workspace":null}` for a plain space. Never creates a Board |
 | `hws space add --workspace W [--name N] [--folder F]` | Opens a new space in W. F defaults to W's folder |
 | `hws space move --space S --workspace W` | Moves an open local space into W. A plain space's cards join W's Board. A space leaving another workspace leaves its cards there. Fails when S is that workspace's last space or its Board space |
+| `hws space reorder --workspace W --space S` with `--before T` or `--after T` | Places S immediately before or after T. Both must be distinct working spaces in the same unarchived workspace W. Keeps the Board slot, global Herdr order and selection unchanged. Returns `{workspace, spaces}` |
 | `hws space remove --space S` | Takes S out of its workspace and leaves it open as a plain space. Its cards stay on the Board. Fails on the workspace's last space or its Board space |
 | `hws space match [--space S]` | Prints `{ space, folder, candidates: [{ id, name, folder, home }] }`. Candidates are the open kept workspaces S is not in whose `folder` or `home` equals S's folder or holds it, deepest first. A workspace rooted at the home directory or `/` matches only that exact folder. Paths compare after resolving links. A member space, a remote space and a space with no folder give no candidates. S defaults as it does for `hws todo`. Writes nothing |
 | `hws set [--workspace W] [--name N] [--kind K] [--instructions X] [--stage S] [--home H] [--place ROLE=PATH ...] [--writer ROLE=NAME ...]` | Changes a workspace's name, instructions and stage, or a kept workspace's kind and places. `--home H` changes where a kept workspace's files live. H must exist, an empty value clears `home`, and no files move. `--name` also renames any space that carries the old name, moves no files and keeps the default place folders where they were. An empty name exits 2. An unknown role or stage exits 2. `--place ROLE=` drops the role from the manifest. A new path keeps the role's writer. `--writer` needs the role to have a manifest path, and `--writer ROLE=hws` clears it |
@@ -1043,7 +1044,8 @@ The `hws` layout has a `workspaces` block that runs `hws-panel` with `{"view":"s
 | New workspace row, shown when there are none | Opens the workspace form |
 | Workspace row | `space.select` for its showing space, else its first. Draws a letter tile in the colour `space.colors` holds for the workspace id or its first space, else one picked from its name. Carries the highlight when no shown child row is the active space |
 | Chevron, shown when the workspace has a child row | Folds or unfolds its child rows. The choice is remembered. Its slot stays empty otherwise, so every name starts at the same x |
-| Space row, shown for each non-Board space when there are two or more, unless folded | `space.select` for that space. A right-click opens the [space menu](#space-menu). A lone non-Board space has no row, because the workspace row selects it |
+| Space row, shown for each non-Board space unless folded | `space.select` for that space. A right-click opens the [space menu](#space-menu) |
+| Drag a space onto another working space in the same workspace | An accent line marks the insertion point above a higher row or below a lower one. Release runs `hws space reorder`. Dropping elsewhere cancels |
 | Tasks row, the Board space listed first and with no minus | `space.select` for the Board space, then `tab.select` for its Board tab. Shows the Waiting on you count when it is above zero |
 | Minus on a space row, shown while the pointer is over the row and the workspace has two or more non-Board spaces | `hws space remove` |
 | Panel button on the current workspace | `mod.open` for `hws-panel` |
@@ -1053,7 +1055,7 @@ The section reloads with `hws list` when the spaces change and every 60 seconds.
 
 ## Space menu
 
-A right-click on a local space's row opens `hws-panel` as a popup with `{"view":"space-menu","space":S}`. A row under a workspace adds `workspace`, `workspaceName` and `canLeave`, which is true when the workspace has two or more spaces besides Tasks. The Tasks row has no menu, and a remote space keeps Herdr's own menu.
+A right-click on a local space's row opens `hws-panel` as a popup with `{"view":"space-menu","space":S}`. A row under a workspace adds `workspace`, `workspaceName` and `canLeave`, which is true when the workspace has two or more spaces besides Tasks. Optional `above` and `below` hold the adjacent working space IDs. The Tasks row has no menu, and a remote space keeps Herdr's own menu.
 
 | Item | Shown | Runs |
 |---|---|---|
@@ -1062,6 +1064,7 @@ A right-click on a local space's row opens `hws-panel` as a popup with `{"view":
 | Rename | Always | `space.rename` |
 | New worktree, Open worktree | The space's folder is in a git repo | Herdr's `worktree` dialog |
 | Remove worktree | The folder is a linked worktree | Herdr's `worktree` dialog |
+| Move up, Move down | A working space exists in that direction | `hws space reorder` with `--before` the row above or `--after` the row below |
 | Move to workspace… | A plain space, or `canLeave` | Opens the move dialog |
 | Take out of NAME | `canLeave` | `hws space remove --space S`. A failure shows as a notification |
 | Close | Always | `space.close` |
@@ -1188,6 +1191,12 @@ Each region of the `hws` layout has one job.
 Viewer keeps up to six loaded previews per pane. Other tabs stay listed and reload from disk when selected. Viewer remembers the terminal that most recently opened each file. Review uses that terminal only while it is available in the same tab, including in Chat. Files opened with the picker and files whose owners have left the tab open standalone reviews.
 
 For Chat, `hws view` uses the `herdr.tab` label or the agent's recorded tab. If the specified terminal or its tab cannot be located, the command fails. A CLI request for an existing Viewer names both its tab and pane so a replacement pane ignores the old request.
+
+### Agent order
+
+The Agents sort menu offers Priority (default), Grouped by space and Manual by space. Manual sets `agents.sort` to `manual`. Dragging an unpinned top-level agent onto another in its space moves the row and its children to that position. Pinned agents remain first. Grouped by space uses tab order regardless of manual sorting.
+
+`hws-agents` saves the terminal addresses in `localStorage` under `order.<space id>`. New addresses follow the saved ones in tab order. Chat and Terminal use the same address. `setAgentOrder` follows the displayed order for agents with terminal panes. Dragging leaves the tab order, pane layout and focus alone.
 
 ### Workspace panel: `hws-panel`
 

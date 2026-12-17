@@ -2003,6 +2003,94 @@ async function hover(m, id, isHovered) {
 const BOARDED = { ...GROUP, spaces: ["spc1", "spb"], board: { space: "spb", tab: "tbb" } };
 const WITH_BOARD = [...SPACED, { id: "spb", name: "Board", active: false, status: null, tabs: [{ id: "tbb", name: "Tasks", active: true }] }];
 
+function dragRows(m) {
+  const row = (id) => findNode(m.render(), `sidebar-space-${id}`);
+  const list = () => findNode(m.render(), "sidebar-list").handlers;
+  const pointer = (y) => ({ position: { x: 50, y }, bounds: { x: 8, y: y - 13, width: 244, height: 26 }, pressed_button: "left" });
+  return {
+    row,
+    press: (id, y) => row(id).handlers.on_mouse_down_left(pointer(y), m.cx),
+    move(id, y) {
+      list().on_window_mouse_move(pointer(y), m.cx);
+      row(id).handlers.on_mouse_move?.(pointer(y), m.cx);
+    },
+    async release(id, y) {
+      row(id).handlers.on_mouse_up_left?.(pointer(y), m.cx);
+      list().on_mouse_up_left(pointer(y), m.cx);
+      await settle();
+    },
+    outside: () => list().on_window_mouse_up_left({ ...pointer(10), position: { x: 400, y: 10 } }, m.cx),
+    lost: () => list().on_window_mouse_move({ ...pointer(10), pressed_button: undefined }, m.cx),
+  };
+}
+
+test("dragging rows up and down keeps Tasks first and leaves the active space selected", async () => {
+  const group = { ...BOARDED, spaces: ["spc1", "spb", "spc3", "spc2"] };
+  const H = setup({ hws: { list: [group], "space reorder": (a) => {
+    group.spaces = a.includes("--before") ? ["spc2", "spb", "spc1", "spc3"] : ["spc2", "spb", "spc3", "spc1"];
+    return group;
+  } }, spaces: WITH_BOARD });
+  const m = await mount("hws-panel", { view: "sidebar" });
+  const d = dragRows(m);
+  d.press("spc2", 118);
+  d.move("spc1", 66);
+  assert.equal(d.row("spc2").opacity, 0.5);
+  assert.ok(d.row("spc1").children.some((c) => c.node?.bg === "color:accent"));
+  await d.release("spc1", 66);
+  assert.match(m.text(), /Tasks.*other.*api.*web/);
+  d.press("spc1", 92);
+  d.move("spc3", 118);
+  await d.release("spc3", 118);
+  assert.match(m.text(), /Tasks.*other.*web.*api/);
+  assert.equal(d.row("spc1").bg, "color:selected");
+  assert.deepEqual(args(H).filter((a) => a[1] === "reorder"), [
+    ["space", "reorder", "--workspace", "spc1", "--space", "spc2", "--before", "spc1", "--json"],
+    ["space", "reorder", "--workspace", "spc1", "--space", "spc1", "--after", "spc3", "--json"],
+  ]);
+  assert.deepEqual(H.runs, []);
+});
+
+test("Tasks, another workspace, returning to the source and lost releases cancel a drag", async () => {
+  const group = { ...BOARDED, spaces: ["spc1", "spb", "spc3"] };
+  const other = { ...APP, id: "spc2", spaces: ["spc2", "spc4"] };
+  const H = setup({ hws: { list: [group, other] }, spaces: [...WITH_BOARD, { id: "spc4", name: "four", tabs: [] }] });
+  const m = await mount("hws-panel", { view: "sidebar" });
+  const d = dragRows(m);
+  assert.equal(d.row("spb").handlers.on_mouse_down_left, undefined);
+  for (const [id, y] of [["spb", 40], ["spc2", 148], ["spc3", 92]]) {
+    d.press("spc3", 92);
+    d.move("spc1", 66);
+    d.move(id, y);
+    assert.ok(!d.row("spc1").children.some((c) => c.node?.bg === "color:accent"));
+    await d.release(id, y);
+  }
+  for (const cancel of [d.outside, d.lost]) {
+    d.press("spc3", 92);
+    d.move("spc1", 66);
+    cancel();
+    await d.release("spc1", 66);
+  }
+  d.press("spc1", 78);
+  d.move("spc3", 80);
+  await d.release("spc3", 80);
+  assert.equal(args(H).some((a) => a[0] === "space"), false);
+  d.press("spc1", 66);
+  await d.release("spc1", 66);
+  await m.click("sidebar-space-spc1");
+  assert.deepEqual(H.runs, [{ name: "space.select", args: { id: "spc1" } }]);
+});
+
+test("a failed reorder keeps the list usable", async () => {
+  const H = setup({ hws: { list: [GROUP], "space reorder": { fail: "Space closed" } }, spaces: SPACED, notices: [] });
+  const m = await mount("hws-panel", { view: "sidebar" });
+  const d = dragRows(m);
+  d.press("spc3", 66);
+  d.move("spc1", 40);
+  await d.release("spc1", 40);
+  assert.match(m.text(), /api.*web/);
+  assert.equal(H.notices.at(-1).body, "Space closed");
+});
+
 test("a workspace with one space lists it as a child row, which takes the selection", async () => {
   setup({ hws: { list: [APP] }, spaces: SPACED });
   const m = await mount("hws-panel", { view: "sidebar" });
@@ -2242,9 +2330,18 @@ test("right-clicking a workspace's space opens the space menu, and the Tasks row
   await m.rightClick("sidebar-space-spc3");
   const spec = H.overlays.at(-1);
   assert.deepEqual([spec.mod, spec.kind], ["hws-panel", "popup"]);
-  assert.deepEqual(spec.props, { space: "spc3", workspace: "spc1", workspaceName: "checkout demo", canLeave: true, view: "space-menu" });
+  assert.deepEqual(spec.props, { space: "spc3", workspace: "spc1", workspaceName: "checkout demo", canLeave: true, above: "spc1", view: "space-menu" });
   assert.equal(m.clickable("sidebar-space-spc2"), true);
   await assert.rejects(m.rightClick("sidebar-space-spc2"));
+  await m.rightClick("sidebar-space-spc1");
+  const first = await mount("hws-panel", H.overlays.at(-1).props);
+  assert.equal(first.has("row-menu-up"), false);
+  await first.click("row-menu-down");
+  assert.deepEqual(args(H).at(-1), ["space", "reorder", "--workspace", "spc1", "--space", "spc1", "--after", "spc3", "--json"]);
+  const last = await mount("hws-panel", spec.props);
+  assert.equal(last.has("row-menu-down"), false);
+  await last.click("row-menu-up");
+  assert.deepEqual(args(H).at(-1), ["space", "reorder", "--workspace", "spc1", "--space", "spc3", "--before", "spc1", "--json"]);
 });
 
 test("a plain space's menu renames, moves and closes it", async () => {
