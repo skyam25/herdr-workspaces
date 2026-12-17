@@ -23,7 +23,7 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 | Where | Shows |
 |---|---|
 | Sidebar, Workspaces | Each workspace, its spaces and open windows, plus Unfiled work |
-| Workspace panel | Current note, what the note doesn't cover yet, artifacts, agents, open surfaces, where files go. An artifact's `···` menu marks it superseded or stops tracking it, and an ended session's `×` removes it from the workspace |
+| Workspace panel | Scratch folder, notes, artifacts, open surfaces, related work, current note, recent activity, agents and file locations. An artifact's `···` menu marks it superseded or stops tracking it, and an ended session's `×` removes it from the workspace |
 | Right panel, Outputs | Each agent's declared deliverables, then touched documents, with Review, Open as note and Copy path |
 | Tasks | A full-width board in its own space. Choose **Add tasks** to create one. The badge counts cards waiting on you |
 | Viewer | One pane per Herdr tab with separate file tabs for images, Markdown, PDFs, Office documents and code |
@@ -39,7 +39,26 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 
 The launcher asks for **Claude runs in**, the existing folder where shells start. **Workspace files in** is optional. If you choose a different existing folder, the workspace uses `CURRENT.md`, `notes/`, `artifacts/`, `scratch/`, `decisions/` and `history/` there by default. Otherwise each workspace gets its own directory under `.herdr-workspace/` in the project. Changing the folder later leaves existing files where they are.
 
-Run `hws place notes` or `hws place artifacts` from a workspace terminal to find the actual paths. The Workspace panel's **Places** section lets you override individual paths.
+Run `hws place notes` or `hws place artifacts` from a workspace terminal to find the actual paths. Expand **Where files go** in the Workspace panel to override individual paths.
+
+### Find scratch files
+
+In **Workspace**, look for **Scratch folder** under the workspace name. Hover over the path for the full location. Click **Open** to see the folder in Finder or your Linux file manager. **Create & open** creates a missing folder on demand. Hover over the label for the cleanup policy.
+
+- In a kept workspace, ordinary scratch files stay until you remove them. Archiving preserves them. Unsaved drafts have their own timer.
+- An unselected, unused throwaway can close after 24 hours of inactivity. Herdr moves its remaining managed scratch files to Trash 30 days after closure. Choose **Keep** when closing to move them to Documents, or **Trash** to discard them immediately.
+
+### Review scratch storage
+
+Select **Review…** beside **Scratch folder** or run `hws scratch review` from a workspace terminal. This takes a read-only snapshot. Select a file to reveal it in Finder or your Linux file manager. Use **Refresh** to check again.
+
+- **Suggested cleanup** lists older copies that match a saved artifact byte for byte, and older Python cache files whose source is present. Both must be at least 30 days old.
+- **Needs review** includes files that could be unique, such as screenshots and logs. Incomplete checks move suggestions here too.
+- **Protected** excludes recent work, drafts, notes, diagrams and files linked to workspace records from suggestions. This label applies only to the review. The usual draft and throwaway expiry rules still apply.
+
+### Find and keep work
+
+**Notes** and **Artifacts** show the five newest current or draft items in each list. Select **Show N more** to see the rest or click the heading to fold the list.
 
 - **Save** a sketch, note or review to keep its work. **Keep** retains an individual delivery after Done. For Unfiled work, select a workspace when prompted.
 - A temporary delivery stays while its owner terminal is live. For an unsaved draft, the window or pane must also close before the countdown starts. The first eligible prune starts a seven-day clock by default. A later prune moves expired work to the Trash. The [lifetime rules](CONTRACT.md#lifetime) cover exceptions and the `recentDays` setting.

@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { join, sep } from 'node:path';
 
+import { agentTranscript, workspaceAgents } from './agents.js';
+import { verifiedCodexFiles } from './codex-turns.js';
 import { writeJsonAtomic } from './manifest.js';
 import { retiredDir, retiredPath, stateRoot, transcriptPath } from './paths.js';
 import { placeOf } from './places.js';
@@ -31,9 +33,17 @@ export function isStored(path) {
 const sessionIds = (manifest) => [...new Set(manifest.terminals.filter((item) => item.tool !== 'codex').map((item) => item.sessionId).filter(Boolean))];
 
 // The transcript changes on every agent turn, so its age measures idle time.
-export function lastActiveAt(manifest) {
-  const times = sessionIds(manifest).map((id) => modifiedAt(transcriptPath(manifest.folder, id)) ?? 0);
-  return Math.max(manifest.createdAt, ...times);
+export function lastActiveAt(manifest, codex = verifiedCodexFiles(workspaceAgents(manifest))) {
+  let latest = manifest.createdAt;
+  for (const agent of workspaceAgents(manifest)) {
+    const isCodex = agent.tool === 'codex';
+    const path = isCodex ? codex.get(agent.session) : agentTranscript(manifest, agent);
+    const at = path ? modifiedAt(path) : null;
+    // A conflicting, unreadable or disappearing rollout is not evidence of idleness.
+    if (isCodex && codex.has(agent.session) && at === null) return null;
+    latest = Math.max(latest, at ?? 0);
+  }
+  return latest;
 }
 
 // Returns what the user typed, or nothing for slash commands and injected context.

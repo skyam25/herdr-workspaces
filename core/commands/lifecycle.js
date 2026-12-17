@@ -2,6 +2,8 @@ import { existsSync, readdirSync, rmSync, rmdirSync, statSync, unlinkSync } from
 import { dirname, join } from 'node:path';
 
 import { resumeArgv } from '../agent-session.js';
+import { workspaceAgents } from '../agents.js';
+import { verifiedCodexFiles } from '../codex-turns.js';
 import { moveDir, relocateArtifact } from '../artifacts.js';
 import { HwsError, UsageError } from '../errors.js';
 import { act, findTerminal, isIdleShell, killTerminal, listLive, requireLive, sendText, terminalInfo, windowStatus } from '../herdr.js';
@@ -92,13 +94,20 @@ function isInUse(manifest, spaces, live) {
 // Skips everything when the selected space is unknown, so the space on screen is safe.
 function expireIdleThrowaways(manifests, live) {
   const now = Date.now();
-  const idle = manifests.filter((manifest) => manifest.kind === 'throwaway' && now - lastActiveAt(manifest) >= THROWAWAY_IDLE_MS);
-  const selected = idle.length > 0 ? windowStatus()?.space : null;
+  const old = manifests.filter((manifest) => manifest.kind === 'throwaway' && now - manifest.createdAt >= THROWAWAY_IDLE_MS);
+  const selected = old.length > 0 ? windowStatus()?.space : null;
   if (!selected) return [];
-  const expired = [];
-  for (const manifest of idle) {
+  const candidates = [];
+  for (const manifest of old) {
+    if (manifest.spaces.includes(selected)) continue;
     const spaces = liveSpaces(manifest, live);
-    if (spaces.length === 0 || manifest.spaces.includes(selected) || isInUse(manifest, spaces, live)) continue;
+    if (spaces.length && !isInUse(manifest, spaces, live)) candidates.push({ manifest, spaces });
+  }
+  const codex = verifiedCodexFiles(candidates.flatMap(({ manifest }) => workspaceAgents(manifest)));
+  const expired = [];
+  for (const { manifest, spaces } of candidates) {
+    const last = lastActiveAt(manifest, codex);
+    if (last === null || now - last < THROWAWAY_IDLE_MS) continue;
     try {
       for (const space of spaces) act('space.close', { id: space.id, confirmed: true });
       retireWorkspace(manifest.id);

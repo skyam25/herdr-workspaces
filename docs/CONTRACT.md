@@ -215,6 +215,7 @@ When `HC_SESSION` names a Herdr core other than `default` and `HWS_HOME` is not 
 | `hws tidy stop [--workspace W]` | Clears `tidy` and ends its terminal. Prints `no tidy pass is running` when none is recorded |
 | `hws place ROLE [--workspace W]` | Prints the absolute path for ROLE, or nothing when unset. `--json` prints `{role,path,writer}`. Creates the `scratch`, `artifacts` and `notes` folders on first use when `hws` is their writer, never the others |
 | `hws parent` | Prints the folder new work starts in: the last used, else `~/Projects`, else home |
+| `hws scratch review [--workspace W]` | Read-only [scratch review](#scratch-review). Does not create folders, update the manifest or run prune |
 | `hws new throwaway [--name N]` | Creates a throwaway with one tab running `claude` in its scratch folder. The space opens on a shell in the parent folder, which closes once the tab is open |
 | `hws current [--terminal T] [--line]` | The manifest for T, default `$HC_TERMINAL_ID`. `--line` prints one line for agents followed by the workspace instructions, or nothing outside a workspace. A workspace with no `board` adds the sentence `It has no Tasks, so it has no task list for cards.` to that line. `--line --json` prints `{ line, tasks }`, where `tasks` is whether the workspace has a `board` |
 | `hws list [--archived]` | Every open manifest, each with `dir` set to its state folder. `dir` is not stored in the manifest. `--archived` lists only archived workspaces |
@@ -375,6 +376,14 @@ The host keeps a sent draft until `hws surface done` succeeds, so a refused bund
 
 A file opens as the same surface each time, so this is what keeps delivered comments off the page when it opens again.
 
+## Scratch review
+
+`hws scratch review --json` returns `{workspace,root,exists,scannedAt,bytes,groups,warnings,items}`. Each group (`suggested`, `review`, `protected`) has `count` and `bytes`. Each regular file has a relative `path`, logical `size`, `modifiedAt` in milliseconds, `group` and `reason`. Items sort largest first. A missing scratch directory reports zero files. The review refuses a symbolic link as the scratch directory and skips links and special files inside it.
+
+The review checks filenames against workspace instructions, current note, decision log, tasks, surfaces, text artifacts, output records and available Claude and verified Codex transcripts. Filename matches can protect extra copies. It returns no source text. The scan stops at 5,000 entries, 32 directory levels, 64 MiB of file reads and a bounded number of string comparisons. Warnings suppress all cleanup suggestions.
+
+Only a Python bytecode cache with its source present or a byte-identical copy of a current, nontransient file artifact outside scratch (up to 16 MiB) qualifies. Both require 30 days since modification. Tracked paths, references, drafts, notes, diagram sources, recent files, hidden files, hard links and places another tool writes are protected. Everything else goes to manual review. No review result changes retention.
+
 ## Lifetime
 
 Work stays while something holds it. Unheld work sits in Recently closed, then goes to the desktop Trash after `recentDays` days. `recentDays` is a positive number in `settings.json`, default 7.
@@ -462,11 +471,12 @@ Throwaways close themselves when idle and stay findable afterwards. `prune` does
 | Expire | 24 hours after the last activity | The space closes and a retired record is written |
 | Purge | 30 days after the close | Artifacts and the scratch folder under the state root go to the Trash and the record goes. Kept artifacts, kept scratch and transcripts stay |
 
-Last activity is the newest of `createdAt` and the modified time of each session's transcript, `<claude home>/projects/<folder with symbols as dashes>/<sessionId>.jsonl`. The Claude home is `CLAUDE_CONFIG_DIR` or `~/.claude`.
+Scratch file edits do not reset the idle clock. Last activity is the newest of `createdAt` and the transcript modification times of workspace sessions. A Codex session uses a unique rollout under `sessions` or `archived_sessions` in the Codex home with a matching `session_meta` ID. A Claude session uses its recorded transcript or `<claude home>/projects/<folder with symbols as dashes>/<sessionId>.jsonl`. The Claude home is `CLAUDE_CONFIG_DIR` or `~/.claude`.
 
 Expiry skips a throwaway in any of these cases.
 
 - It is the selected space, or the window does not report a selected space.
+- A matching Codex rollout is ambiguous, unreadable or has an unverified header. A missing local rollout contributes no timestamp.
 - A listed agent's status is anything but idle. `done` means an answer nobody has seen.
 - A listed terminal without an agent is running something other than a shell.
 - A flipped agent's status is anything but idle.
@@ -1215,11 +1225,11 @@ Each section is a function in `mods/hws-panel/sections.js` that takes `{ t, host
 | Workspace | Sections, top to bottom |
 |---|---|
 | Reading a document | Back, its title, Show in Finder and the rendered text, in place of every other section. History rows, and Open note with no agent, open here |
-| Kept | Header, Current note, Not in the note yet, History once a log exists, Notes once there are any, Artifacts, Agents once a session is logged, Open now once something is open, Where files go |
+| Kept | Header, Notes when present, Artifacts, Open now, Related work, Current note, Not in the note yet, Agents, History, Where files go. A selected Related work detail moves to the top of the body |
 | Throwaway | Header, Record, Open now once something is open |
 | Plain space | A dim Not in a workspace title, a sentence naming the workspaces that hold its folder or saying none does, Add this space to NAME for up to three candidates, filled when there is exactly one, then Make this space a workspace… |
 
-The header puts the name, stage, path and instructions in one group, and the freshness line and Tasks line in a second group below a small gap. Every secondary control is the same small button, and Tidy is the only filled one. Section titles are small dim labels, so they never read as the note's own headings.
+The header puts the name, stage, paths, instructions and search in one group, and the freshness line and Tasks line in a second group below a small gap. Every secondary control is the same small button, and Tidy is the only filled one. Section titles are small dim labels, so they never read as the note's own headings.
 
 Reads, on each `hws list` refresh:
 
@@ -1228,17 +1238,19 @@ Reads, on each `hws list` refresh:
 - Any workspace runs `hws agents --workspace W` beside the status call. A kept workspace adds `--context` to load Related work. Nothing else waits for it, and a failure keeps the last answer.
 - A plain space runs `hws space match --space S`. A failure counts as no candidates.
 - When status fails, `hws place current --workspace W` supplies the note's path, and Not in the note yet shows the failure.
-- A throwaway runs no `hws` call for its Record. Its scratch folder is its manifest `folder`, checked with `test -d`.
-- The panel never calls `hws place` per role, because it creates the `scratch` and `artifacts` folders.
-- A throwaway's header leaves out its folder, which is its scratch folder. Record shows that folder instead. The sidebar runs no `git` in a throwaway's folder.
+- The panel checks the scratch path with `test -d`. A kept workspace uses `places.scratch` from status. A throwaway uses its saved scratch override on reopen, otherwise its manifest `folder`. The header shows this path once. The sidebar runs no `git` in a throwaway's folder.
+- Refresh never runs `hws place scratch`, `notes` or `artifacts`, which can create folders.
 - The Keep or Trash dialog lists `artifacts` from `hws close`, then a Scratch folder line when `scratch` is set.
 
 | Control | Result |
 |---|---|
 | Stage button | A small button that opens a menu of discovery, deciding, building and settled, which runs `hws set --workspace W --stage S`. Reads Set stage with no stage. A throwaway shows a dim Throwaway label in its place, which does nothing |
 | `···` beside the name | Opens the workspace menu with Rename and Archive, or Rename and Close for a throwaway. Each asks first in a dialog |
-| Instructions… | Beside the first line of the instructions, or No instructions yet. Opens the instructions dialog |
+| Instructions… | Beside the first line of the instructions. Reads Add instructions… when empty. Opens the instructions dialog |
 | Header path | Under the name. The folder with `~`, truncated in the middle so its last folder stays visible. With a separate home, two lines, `Runs in F` and `Files in H`, each truncated once in the middle |
+| Scratch folder | Shows the path with `~`. Hover over the path for its full name or the label for retention. Open runs `open` on macOS or `xdg-open` on Linux. For a missing writable folder in a kept workspace, Create & open runs `hws place scratch --workspace W` and opens the returned path. No action for an unavailable path |
+| Review… beside Scratch folder | Runs the read-only [scratch review](#scratch-review) on demand. Groups show counts and sizes. Open a group for reasons and modification ages, 25 files at a time. Select a file to reveal it. Refresh rescans and Back returns to the panel |
+| Section headings | Notes and Artifacts show counts including superseded items. Each list previews its five newest current or draft items, with separate controls for more items and superseded work. Notes, Artifacts, Current note and Not in the note yet fold independently. Changing spaces resets these choices |
 | Freshness ring and sentence | Ring from `landed.total`: fresh at zero, behind up to five, stale above. Exploring alone never moves it. The sentence is `line`, or the same sentence built locally when `line` is null. With no `tidiedAt`, a dim unwritten ring |
 | Open note | Enabled once the current note is written. `hws surface open --type note --file <places.current> --terminal T`. With no T, reads the note in the panel |
 | Tidy, or Tidy again with a live pass | The header's one filled button, beside the sentence. `hws tidy start --workspace W --pane <this panel's pane>` |
@@ -1259,7 +1271,7 @@ Reads, on each `hws list` refresh:
 | Feedback round row | Reads the round in the panel, from the first it has of `review.md`, `annotations.md`, `comments.md` and `prompt.md`. A round whose `reviewOf` is null or gone is a row of its own at the end of Artifacts, under its title |
 | Artifact `···` menu | Open in browser for HTML, Open sketch for a board, otherwise Open in default app. Then Show in Finder and Copy for Claude, which copies the `@path` from `hws link ARTIFACT` Last come Mark superseded, or Mark current on a superseded one, which runs `hws artifact set A --status S`, and Stop tracking on a file or link, or Move to Trash on a bundle, which runs `hws artifact untrack A` |
 | Show in Finder, in the reader and the `···` menu | `open -R` on the file, or `xdg-open` on its folder on Linux, where the label reads Show in folder. A bundle reveals its `prompt.md` |
-| Not in the note yet | The `behind` counts with zeros left out, or all four zeros when nothing is behind, then `items`, eight at first. A row runs its item's cite. A live pass row focuses its terminal |
+| Not in the note yet | The `behind` counts with zeros left out, then `items`, eight at first. Hidden when there is no backlog or live pass and status is available. A row runs its item's cite. A live pass row focuses its terminal |
 | Notes | `note` artifacts, and `file` artifacts that sit directly in the resolved `notes` place, which is where an agent's written notes are tracked. Every other artifact without a role lists under Artifacts |
 | Artifact status chip | Shown for `draft` and `superseded`, and left off `current`. A missing status reads as `current`. Superseded ones fold under one row |
 | Open now | Shown only with a row. Sketches, notes and pages from `surfaces`, each with its type and the agent it is attached to |
@@ -1270,7 +1282,6 @@ Reads, on each `hws list` refresh:
 | Agents | `N running · N ended`, zeros left out. Running sessions, then the five newest ended ones and `N more`. Each row has a dot, green while running, the title on one line or `Session <id>`, a role pill, and `also in NAME` with `running` or how long ago it was active An ended row ends in a small `×` that runs `hws agent remove --session S --workspace W` |
 | Agent row | The `[session:ID]` action, resuming in the session's own `folder` when it has one |
 | Record session row | The `[session:ID]` action. Record lists the agent log once it loads, and the terminals' sessions before that |
-| Record scratch folder | macOS `open` on the folder, shown when it exists |
 | Promote… | Opens the Promote dialog |
 
 ### Unfiled and move dialogs

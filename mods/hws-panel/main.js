@@ -16,12 +16,12 @@ import { initSwitcher, renderPicker } from "./picker.js";
 import { startSidebar, drawSidebar } from "./sidebar.js";
 import { everyWhileShown } from "./visible.js";
 import { initRename, renderConfirm, renderRename, renderRowMenu, renderStageMenu } from "./rowmenu.js";
-import { ROLES, ROLE_DEFAULTS, SUGGEST_PROMPT, agentName, nameList, noteLines, lifetimeLabel, placeRows, resolvePath, taskCounts, typeLabel, validStatus } from "./context.js";
+import { ROLES, ROLE_DEFAULTS, SUGGEST_PROMPT, agentName, nameList, noteLines, lifetimeLabel, placeRows, resolvePath, taskCounts, typeLabel, validScratchReport, validStatus, SCRATCH_GROUPS } from "./context.js";
 import { openCite, openExternally, revealPath, showBoard } from "./cites.js";
 import { renderArtifactMenu } from "./artifactmenu.js";
 import { initMoveSpace, initSpaceMenu, renderMoveSpace, renderSpaceMenu, spaceRef } from "./spacemenu.js";
 import { initMoveItem, initUnfiled, renderMoveItem, renderUnfiled } from "./unfiled.js";
-import { agentsSection, artifactsSection, currentSection, headerSection, historySection, relatedSection, notesSection, placesSection, readerView, recordSection, sectionTitle, sinceSection } from "./sections.js";
+import { agentsSection, artifactsSection, currentSection, headerSection, historySection, relatedSection, notesSection, placesSection, readerView, recordSection, scratchView, sectionTitle, sinceSection } from "./sections.js";
 
 const MOD = "hws-panel";
 const REFRESH_MS = 20000;
@@ -31,6 +31,13 @@ const INSTRUCTIONS_HINT = "How agents should work and organize context here.";
 const MATCH_LIMIT = 3;
 
 const openDialog = (width, height, dialogProps) => openOverlay({ mod: MOD, kind: "dialog", modal: true, width, height, props: dialogProps });
+
+// Reading the panel must never create the workspace's scratch directory.
+async function scratchInfo(scratch) {
+  if (!scratch) return {};
+  const found = await exec("test", ["-d", scratch]).catch(() => null);
+  return { scratch, scratchExists: found?.code === 0 };
+}
 
 export default class Panel extends View {
   init(_props, cx) {
@@ -96,7 +103,8 @@ export default class Panel extends View {
       this.relatedAt = shared("hws.related")?.at;
       this.showHistory = false;
       this.match = null;
-      this.showSuperseded = false;
+      this.folded = new Set();
+      this.expandedLists = new Set();
       this.showRounds = new Set();
       this.showAllBacklog = false;
       this.showPlaces = false;
@@ -168,8 +176,7 @@ export default class Panel extends View {
     if (workspace.kind === "throwaway") {
       const { path } = placeRows(workspace).find((row) => row.role === "scratch");
       const scratch = path ? resolvePath(path, workspace.folder) : workspace.folder;
-      const found = await exec("test", ["-d", scratch]).catch(() => null);
-      return { workspaceId: workspace.id, scratch, scratchExists: found?.code === 0 };
+      return { workspaceId: workspace.id, ...await scratchInfo(scratch) };
     }
     let status = null;
     let statusProblem = null;
@@ -182,9 +189,13 @@ export default class Panel extends View {
     // `hws place current` creates nothing, so it can stand in when status fails.
     const fallback = status ? null : await hws(["place", "current", "--workspace", workspace.id]).catch(() => null);
     const currentPath = status?.places?.current ?? fallback?.path ?? null;
-    const text = currentPath ? await readTextFile(currentPath).catch(() => null) : null;
+    const [text, scratch] = await Promise.all([
+      currentPath ? readTextFile(currentPath).catch(() => null) : null,
+      scratchInfo(status?.places?.scratch),
+    ]);
     return {
       workspaceId: workspace.id,
+      ...scratch,
       status,
       statusProblem,
       line: typeof status?.line === "string" ? status.line : "",
@@ -443,8 +454,38 @@ export default class Panel extends View {
     }, cx);
   }
 
-  openFolder(artifact, cx) {
-    this.act(`folder-${artifact.id}`, () => openExternally(artifact.path), cx);
+  openScratch(workspace, context, cx) {
+    this.act("open-scratch", async (cx) => {
+      if (context.scratchExists) return openExternally(context.scratch);
+      const place = await hws(["place", "scratch", "--workspace", workspace.id]);
+      this.refresh(cx);
+      if (!place?.path) throw new Error("No scratch folder is configured.");
+      return openExternally(place.path);
+    }, cx);
+  }
+
+  // Each scan owns its own view. A late response cannot replace a newer
+  // request or take the user back into a review they have already closed.
+  reviewScratch(workspace, cx) {
+    const review = { workspaceId: workspace.id, isLoading: true, expanded: new Set(), limits: {} };
+    this.reading = { review };
+    this.note = null;
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const report = await hws(["scratch", "review", "--workspace", workspace.id]);
+        if (!validScratchReport(report, workspace.id)) {
+          throw new Error("Could not verify this workspace’s scratch review.");
+        }
+        review.report = report;
+        const first = Object.keys(SCRATCH_GROUPS).find(key => report.groups[key].count);
+        if (first) review.expanded.add(first);
+      } catch (e) {
+        review.error = message(e) || "Could not review the scratch folder.";
+      }
+      review.isLoading = false;
+      cx.notify();
+    });
   }
 
   openPromote(workspace) {
@@ -537,17 +578,21 @@ export default class Panel extends View {
       );
   }
 
-  // A kept workspace shows its note, what the note misses, Artifacts and, last, Places.
-  // A throwaway shows its Record in their place.
+  // Keep files in reach even when the current note spans several screens.
   renderWorkspace(t, workspace) {
     const view = { t, host: this, workspace, target: this.trackAgent(this.spaceId), now: Date.now() };
+    if (this.reading?.review?.workspaceId === workspace.id) return scratchView(view, this.reading.review);
+    if (this.reading?.review) this.reading = null;
     if (this.reading) return readerView(view);
     const isThrowaway = workspace.kind === "throwaway";
-    const sections = [
-      ...(isThrowaway ? [recordSection(view)] : [relatedSection(view), currentSection(view), sinceSection(view), historySection(view), notesSection(view), artifactsSection(view), agentsSection(view)]),
-      this.surfacesSection(t, workspace),
-      ...(isThrowaway ? [] : [placesSection(view)]),
-    ].filter(Boolean);
+    const open = this.surfacesSection(t, workspace);
+    const related = isThrowaway ? null : relatedSection(view);
+    const sections = (isThrowaway ? [recordSection(view), open] : [
+      this.contextTrail.length ? related : null,
+      notesSection(view), artifactsSection(view), open,
+      this.contextTrail.length ? null : related,
+      currentSection(view), sinceSection(view), agentsSection(view), historySection(view), placesSection(view),
+    ]).filter(Boolean);
     return v_flex()
       .id("hws-panel")
       .size_full()
@@ -563,7 +608,7 @@ export default class Panel extends View {
           .min_h(0)
           .overflow_y_scrollbar()
           .p(10)
-          .children(sections.map((section, i) => v_flex().flex_none().when(i > 0, (el) => el.mt(12).pt(12).border_t(1).border_color(t.border)).child(section))),
+          .children(sections.map((section, i) => v_flex().flex_none().when(i > 0, (el) => el.mt(8).pt(8).border_t(1).border_color(t.border)).child(section))),
       )
       .when(Boolean(this.note), (el) => el.child(this.noteLine(t)));
   }
@@ -614,7 +659,8 @@ export default class Panel extends View {
       this.showAllAgents = false;
       this.showHistory = false;
       this.note = null;
-      this.showSuperseded = false;
+      this.folded = new Set();
+      this.expandedLists = new Set();
       this.showRounds = new Set();
       this.showAllBacklog = false;
       this.showPlaces = false;

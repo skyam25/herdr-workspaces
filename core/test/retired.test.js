@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
@@ -415,4 +415,41 @@ test('a registered Codex throwaway can be found and reopened without a Claude tr
   assert.equal(reopened.terminals[0].tool, 'codex');
   const opened = box.actions().find((call) => call[2] === 'space.new');
   assert.equal(opened[opened.indexOf('--argv') + 1], JSON.stringify(['codex', 'resume', '--no-daemon', 'checkout-1']));
+});
+
+test('recent verified Codex work prevents expiry, even after switching sessions', (t) => {
+  const box = sandbox(t);
+  const m = box.throwaway();
+  const active = join(box.environment.CODEX_HOME, 'sessions', '2026', '12', '17');
+  const archived = join(box.environment.CODEX_HOME, 'archived_sessions');
+  for (const [id, dir] of [['recent', active], ['older', archived]]) {
+    box.json(['register', '--tool', 'codex', '--terminal', m.terminals[0].terminal, '--session', id, '--folder', m.folder]);
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, 'rollout-2026-12-17T01-30-00-' + id + '.jsonl');
+    writeFileSync(path, JSON.stringify({ type: 'session_meta', payload: { id } }) + '\n{}\n');
+    if (id === 'older') utimesSync(path, 1, 1);
+  }
+  box.age(m.id, 30);
+  box.setState({ selected: 'sp-elsewhere' });
+  assert.deepEqual(box.json(['prune']).expired, []);
+  assert.ok(hasManifest(box, m.id));
+  utimesSync(join(active, 'rollout-2026-12-17T01-30-00-recent.jsonl'), 1, 1);
+  writeFileSync(join(active, 'rollout-2026-12-17T01-30-00-unrelated.jsonl'), '{}');
+  assert.deepEqual(box.json(['prune']).expired, [m.id]);
+});
+
+test('ambiguous and unverifiable Codex rollouts defer automatic closure', (t) => {
+  const box = sandbox(t);
+  const m = box.throwaway();
+  box.json(['register', '--tool', 'codex', '--terminal', m.terminals[0].terminal, '--session', 'active']);
+  box.age(m.id, 48);
+  box.setState({ selected: 'sp-elsewhere' });
+  const dir = join(box.environment.CODEX_HOME, 'sessions');
+  mkdirSync(dir, { recursive: true });
+  const path = second => join(dir, 'rollout-2026-12-17T01-30-' + second + '-active.jsonl');
+  writeFileSync(path('00'), '{"type":"session_meta","payload":{"id":"unrelated"}}');
+  assert.deepEqual(box.json(['prune']).expired, []);
+  writeFileSync(path('01'), '{"type":"session_meta","payload":{"id":"active"}}');
+  assert.deepEqual(box.json(['prune']).expired, []);
+  assert.ok(hasManifest(box, m.id));
 });

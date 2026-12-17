@@ -1,6 +1,6 @@
 // Resolve only IDs logged by this workspace. A folder and a timestamp are
 // insufficient when multiple workers run in the same checkout.
-import { createReadStream, readdirSync } from 'node:fs';
+import { closeSync, constants, createReadStream, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { home } from './paths.js';
@@ -29,6 +29,36 @@ export function codexFiles(agents) {
 }
 
 const injected = /^\s*(# AGENTS\.md instructions|<(environment_context|user_instructions|user_shell_command|turn_aborted|subagent_notification|skill|INSTRUCTIONS|image)\b)/;
+
+// Pruning needs only a verified file's mtime. Never parse entire conversations
+// on the sidebar's list refresh. A duplicate or unreadable file stays unknown.
+export function verifiedCodexFiles(agents) {
+  const files = codexFiles(agents);
+  if (!files.size) return files;
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  for (const [id, path] of files) {
+    if (!path) continue;
+    let fd;
+    try {
+      fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      let bytes = 0;
+      while (bytes < buffer.length) {
+        const length = readSync(fd, buffer, bytes, Math.min(16384, buffer.length - bytes), bytes);
+        if (!length) break;
+        const newline = buffer.subarray(bytes, bytes + length).indexOf(10);
+        bytes += newline < 0 ? length : newline;
+        if (newline >= 0) break;
+      }
+      const entry = JSON.parse(buffer.toString('utf8', 0, bytes));
+      if (entry?.type !== 'session_meta' || entry.payload?.id !== id) files.set(id, null);
+    } catch {
+      files.set(id, null);
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+  }
+  return files;
+}
 
 export async function codexTurns(path, id) {
   const turns = [];

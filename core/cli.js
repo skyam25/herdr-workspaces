@@ -19,6 +19,7 @@ import { find, reopen } from './commands/retired.js';
 import { decisionAdd, decisionList } from './commands/decision.js';
 import { reviewChanges } from './commands/review-changes.js';
 import { search } from './commands/search.js';
+import { scratchReview } from './commands/scratch.js';
 import { sessionRead, sessionSearch } from './commands/session.js';
 import { tidyApply, tidyStart, tidyStatus, tidyStop } from './commands/tidy.js';
 import { boardAdd, boardOpen, spaceAdd, spaceMatch, spaceMove, spaceRemove, spaceReorder } from './commands/spaces.js';
@@ -146,6 +147,7 @@ const ROUTES = [
     options: { workspace: text, name: text, kind: text, instructions: text, stage: text, home: text, place: repeated, writer: repeated },
   },
   { path: ['place'], run: place, options: { workspace: text }, positionals: 1 },
+  { path: ['scratch', 'review'], run: scratchReview, options: { workspace: text } },
   { path: ['tidy', 'status'], run: tidyStatus, options: { workspace: text, line: flag } },
   { path: ['tidy', 'start'], run: tidyStart, options: { workspace: text, pane: text, here: flag } },
   { path: ['tidy', 'apply'], run: tidyApply, options: { file: text, skip: text, workspace: text } },
