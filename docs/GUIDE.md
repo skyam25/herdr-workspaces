@@ -88,6 +88,8 @@ See [Following related work](LINKED-WORK.md) for a checkout example, a research 
 
 Sketches, notes, reviews and questions open in their own windows by default. Use `--in-pane` with `hws surface open`, `hws review`, `hws ask` or HTML via `hws view` to start beside the terminal. Opening the same file for the same agent brings its existing surface forward. A different agent gets a warning and the original recipient keeps the review.
 
+On macOS, **⌘-click** a local `.html` or `.htm` path in a Herdr terminal to open it just like `open ./page.html`. This uses your Mac’s default app for HTML files. Use a full path or include a directory like `./` so Herdr can detect the link.
+
 Use `hws view FILE...` from a Herdr shell to read files. HTML opens an interactive review unless you pass `--raw`. Markdown opens in Viewer from both Outputs and terminal links. Choose **Review** for feedback or **Open as note** from the Outputs menu for editing. **Switch to Review** and **Switch to Note** save pending edits and keep the same draft. In a narrow review, use **Comments** to open the side panel. Pinning a comment opens it automatically.
 
 Viewer remembers zoom, pan and Markdown mode for each tab. Use the arrow keys to switch, X to close a tab and Escape to close Viewer. A code link with a line number selects the line.
@@ -110,7 +112,7 @@ The dock positions one native window over the reserved area. It can briefly disa
 | Need | Command |
 |---|---|
 | Show a page or document for comments | `hws review FILE` |
-| Show images, HTML, Markdown, PDFs or docs inside Herdr | `hws view FILE...` (or Cmd-click a supported file path in a terminal) |
+| Show images, HTML, Markdown, PDFs or docs inside Herdr | `hws view FILE...` |
 | Let the person read or edit Markdown | `hws surface open --type note --file F --terminal $HC_TERMINAL_ID`. The file must exist |
 | Paste-ready text, such as a message or email | Write a Markdown file, then open it as a note |
 | Ask a round of questions | `hws ask --file Q.json` |

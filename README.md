@@ -35,7 +35,8 @@ Add `[topic:guest-checkout]` to task notes to connect work across agents. Open *
 
 | Goal | How |
 |---|---|
-| Read files side by side with a terminal | Run `hws view README.md package.json` from this checkout in Herdr. Viewer opens both files in tabs. You can also Cmd-click supported paths in a terminal. |
+| Open a local web page on Mac | ⌘-click a path like `./preview.html` in a Herdr terminal. It opens in your default app for HTML files. |
+| Read files side by side with a terminal | Run `hws view README.md package.json` from this checkout in Herdr. Viewer opens both files in tabs. You can also Cmd-click a Markdown or code path in a terminal. |
 | Review HTML | `hws view page.html` opens an interactive page. Use `hws view --raw page.html` to inspect its source in Viewer. |
 | Comment on a draft or edit it | In **Outputs**, click a Markdown file to read it. Choose **Review** for comments or **Open as note** to edit. |
 | Sketch or take notes | Use the agent pane's **+** menu to send the result back to that agent. The launcher's **New sketch** and **New note** open standalone. |

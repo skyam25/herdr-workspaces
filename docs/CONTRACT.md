@@ -1137,6 +1137,8 @@ A task label (`herdr.task` or `hws.todo`) identifies the first launch brief at t
 
 The `hws` layout uses the `hws-pane` header. Claude Code and Codex panes get a Chat | Terminal switch.
 
+On macOS, the focused local terminal shows “⌘-click .html to open in browser” in the header’s spare space. The hint is static and does not read terminal output.
+
 Every terminal pane's header shows its terminal's address after the name, such as `t94` or `machine/t7`, in the monospace font. A chat pane's header shows its parked agent's address. A click copies the address to the clipboard and toasts `Copied t94`. A mod pane with no terminal shows none. One tab can hold several terminals, so the address names a terminal where a tab name cannot.
 
 | Step | Command |
@@ -1196,7 +1198,7 @@ Each region of the `hws` layout has one job.
 | Board | Plan and dispatch work | Full-width kanban, `hws-work` with `{"view":"tasks"}`. One Board space per workspace. A plain space has none |
 | Right panel | See what the work produced | Files, Changes, Outputs |
 | Workspace panel | Read and keep the workspace's context | `hws-panel`, a pane beside the terminal. The top bar's Workspace button, the sidebar row's panel icon and `mod.open:hws-panel` toggle it. The sidebar row's right-click menu opens it |
-| Viewer pane & link handler | View images, HTML, Markdown, PDFs, Office docs and code in Herdr | `hws-view`, opened by Cmd-clicking matching file paths in any terminal (`link_handlers` in `mods/hws-view/mod.json`), by `hws view FILE...`, by clicking non-page files in Outputs, or via Command Palette (`Open file in Viewer`). HTML opens in the interactive page review surface; other files open as tabs in one reusable pane per tab |
+| Viewer pane & link handler | Open local files from terminal links, `hws view FILE...`, Outputs or the command palette (`Open file in Viewer`) | On macOS, Cmd-clicking a local `.html` or `.htm` terminal link runs `/usr/bin/open` with the resolved path as one argument. Remote and unresolved links pass through. Linux Ctrl-click and `hws view` keep HTML in interactive review. Other supported file links open in one reusable `hws-view` pane per tab. See `link_handlers` in `mods/hws-view/mod.json` |
 
 Viewer keeps up to six loaded previews per pane. Other tabs stay listed and reload from disk when selected. Viewer remembers the terminal that most recently opened each file. Review uses that terminal only while it is available in the same tab, including in Chat. Files opened with the picker and files whose owners have left the tab open standalone reviews.
 

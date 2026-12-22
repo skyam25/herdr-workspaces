@@ -1,9 +1,9 @@
 // Herdr terminal link handler for hws-view.
-// Cmd-clicking an HTML file opens it in Herdr's interactive page review surface.
+// On macOS, Cmd-clicking HTML uses the system HTML app. Explicit reviews stay in Herdr.
 // Cmd-clicking an image, Markdown, PDF, Office doc or text/code file opens it in a reusable
 // tabbed hws-view pane beside the clicked terminal.
 
-import { focused, notify, panes, run, setShared, shared } from "herdr";
+import { exec, focused, notify, panes, run, setShared, shared, window as win } from "herdr";
 import { SHARED_TABS, fileName, kindOf, mergeTabs } from "./files.js";
 import { openPageSurface } from "./open.js";
 
@@ -26,10 +26,16 @@ export async function handleLink(click) {
   const line = link.line ?? null;
 
   const terminal = source.terminal ?? null;
-  // HTML opens directly in the interactive review surface.
   if (kindOf(path) === "html") {
     try {
-      await openPageSurface(path, { terminal, space: source.space ?? null });
+      if (win()?.platform === "macos") {
+        // Only pass Herdr's resolved local path, never the terminal text or OSC 8 URI.
+        if (!path.startsWith("/")) return "pass";
+        const result = await exec("/usr/bin/open", [path]);
+        if (result.code !== 0) throw new Error(result.stderr.trim() || "macOS could not open the page.");
+      } else {
+        await openPageSurface(path, { terminal, space: source.space ?? null });
+      }
       return "handled";
     } catch (error) {
       const message = String(error?.message ?? error ?? "");

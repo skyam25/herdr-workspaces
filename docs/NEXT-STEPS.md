@@ -1,6 +1,14 @@
 # Next steps
 
-Handoff updated December 17, 2026. See the [README](../README.md) for setup, [guide](GUIDE.md) for workflows and [contract](CONTRACT.md) for interfaces.
+Handoff updated December 21, 2026. See the [README](../README.md) for setup, [guide](GUIDE.md) for workflows and [contract](CONTRACT.md) for interfaces.
+
+## Opening HTML from a Mac terminal
+
+December 21, 2026 on macOS 27.3.1, Herdr 0.1.21 and Node 26.15.0. The full mod suite passed, including all 17 [Viewer tests](../mods/test/view.test.mjs). The sandbox blocked the native checker. Both the source and installed Viewer passed outside it. Only the [link handler](../mods/hws-view/link.js) was installed. The running hws layout reported the same two remote connection timeouts.
+
+A simulated click through the installed handler produced a single `/usr/bin/open` call with the absolute path of the [sample HTML file](../surface/app/src/renderer/index.html). Launch Services identified Safari for that path. The photographed project was absent on this Mac. No live pointer click, browser launch or Linux desktop test.
+
+Added the shortcut hint to the [focused local terminal header](../mods/hws-pane/main.js). All 637 mod tests passed, including the [pane checks](../mods/test/pane.test.mjs). Native checks passed for both source mods and the installed header. A live window capture confirmed the hint next to the folder in a Codex pane. The cropped header is in `.herdr-workspace/reviews/2026-12-21-html/header.png` locally. Narrow panes and a live Claude Code pane were not visually checked.
 
 ## Read-only scratch review and throwaway activity
 

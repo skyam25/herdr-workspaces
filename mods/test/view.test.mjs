@@ -91,8 +91,28 @@ test("link handler opens an image in a new hws-view split pane and reuses it on 
   assert.equal(H.sharedValues[SHARED_TABS].tb1.active, "/w/two.py");
 });
 
-test("link handler routes HTML files to the interactive page review surface", async () => {
-  const H = viewWorld({ hws: { "surface open": { id: "s1", pane: "p2" } } });
+test("macOS HTML links open the resolved file directly without starting a review or pane", async () => {
+  const H = viewWorld({ window: { platform: "macos" } });
+  const source = { terminal: "t1", machine: null, cwd: "/w", pane: "p1", tab: "tb1", space: "spc1" };
+  const paths = ["/w/09-views/check-in.html", "/w/Peter's draft #1 & $(test).HTM"];
+  for (const path of paths) {
+    const raw = path === paths[0] ? "./09-views/check-in.html" : "file://" + encodeURI(path).replace("#", "%23");
+    assert.equal(await handleLink({ link: { kind: "file", raw, path }, source }), "handled");
+  }
+  assert.deepEqual(H.calls, paths.map(path => ({ command: "/usr/bin/open", args: [path] })));
+  assert.deepEqual(H.runs, []);
+  assert.deepEqual(H.notices, []);
+});
+
+test("macOS HTML links report an opener failure once without starting a second action", async () => {
+  const H = viewWorld({ window: { platform: "macos" }, other: () => ({ code: 1, stderr: "No application found.\n" }) });
+  assert.equal(await handleLink({ link: { kind: "file", path: "/w/page.html" } }), "handled");
+  assert.deepEqual(H.notices, [{ title: "Couldn't open page.html", body: "No application found.", level: "error" }]);
+  assert.equal(H.calls.length, 1);
+});
+
+test("Linux HTML links still open the interactive page review surface", async () => {
+  const H = viewWorld({ window: { platform: "linux" }, hws: { "surface open": { id: "s1", pane: "p2" } } });
   const res = await handleLink({
     link: { kind: "file", raw: "/w/preview.html", path: "/w/preview.html" },
     source: { terminal: "t1", machine: null, cwd: "/w", pane: "p1", tab: "tb1", space: "spc1" },
@@ -104,10 +124,14 @@ test("link handler routes HTML files to the interactive page review surface", as
 });
 
 test("link handler passes remote, missing or non-file clicks through", async () => {
-  viewWorld();
+  const H = viewWorld({ window: { platform: "macos" } });
   assert.equal(await handleLink({ link: { kind: "url", raw: "https://example.com", url: "https://example.com" }, source: {} }), "pass");
   assert.equal(await handleLink({ link: { kind: "file", raw: "x.png", path: null }, source: {} }), "pass");
   assert.equal(await handleLink({ link: { kind: "file", raw: "/r/a.png", path: "/r/a.png" }, source: { machine: "devbox" } }), "pass");
+  assert.equal(await handleLink({ link: { kind: "file", raw: "file://host/w/page.html", path: null } }), "pass");
+  assert.equal(await handleLink({ link: { kind: "file", path: "/w/page.html" }, source: { machine: "devbox" } }), "pass");
+  assert.equal(await handleLink({ link: { kind: "file", path: "-a.html" } }), "pass");
+  assert.deepEqual(H.calls, []);
 });
 
 test("Review follows each file's opener through links, CLI reuse and tab switches", async () => {
@@ -246,8 +270,8 @@ test("a code link selects the requested line again on reuse and a plain open cle
   assert.doesNotMatch(m.text(), /:3/);
 });
 
-test("HTML links and the Review button warn when the existing recipient differs", async () => {
-  const H = viewWorld({ files: { "/plan.md": "draft" }, hws: { "surface open": { warning: "This review belongs to t2." } } });
+test("Linux HTML links and the Review button warn when the existing recipient differs", async () => {
+  const H = viewWorld({ window: { platform: "linux" }, files: { "/plan.md": "draft" }, hws: { "surface open": { warning: "This review belongs to t2." } } });
   const m = await mount("hws-view", { pane: "pv", tab: "tb1", files: ["/plan.md"], terminal: "t1" }, H);
   await m.click("view-review");
   await handleLink({ link: { kind: "file", path: "/plan.html" }, source: { tab: "tb1", terminal: "t1" } });

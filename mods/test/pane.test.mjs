@@ -45,6 +45,22 @@ test("a terminal pane shows its address, and a click copies it", async () => {
   assert.equal(H.runs.some((r) => r.name === "pane.focus"), false);
 });
 
+test("only the focused local Mac terminal shows the HTML shortcut, without reading its output", async () => {
+  const H = world({ panes: [AGENT], window: { platform: "macos" } });
+  const m = await mount("hws-pane", { pane: "p1" });
+  const hint = /⌘-click \.html to open in browser/;
+  assert.match(m.text(), hint);
+  H.panes = [SHELL];
+  assert.match(m.text(), hint);
+  for (const pane of [{ ...AGENT, focused: false }, { ...AGENT, terminal: "remote/t1" }, { ...CHAT_PANE, pane: "p1" }]) {
+    H.panes = [pane];
+    assert.doesNotMatch(m.text(), hint);
+  }
+  H.panes = [AGENT];
+  H.window.platform = "linux";
+  assert.doesNotMatch(m.text(), hint);
+});
+
 test("a chat pane shows its parked agent's address, and a mod pane shows none", async () => {
   world({ panes: [CHAT_PANE], terminals: [parked("t7")] });
   assert.equal((await mount("hws-pane", { pane: "p2" })).has("ph-addr-p2"), true);

@@ -5,7 +5,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { props, run, theme, home, exec, hc, nextCommand, shared, setShared, openOverlay, checking, settings } from "herdr";
+import { props, run, theme, home, exec, hc, nextCommand, shared, setShared, openOverlay, checking, settings, window } from "herdr";
 import { panes, terminals, spaces, inRender } from "./live.js";
 import { button as uiButton, clickable, segmented, TEXT, RADIUS, toast, plainError } from "./ui.js";
 import { LABEL, sweep } from "./parked.js";
@@ -318,6 +318,7 @@ export default class Pane extends View {
     const confirming = Boolean(agent) && this.ending;
     const boards = canAct ? boardsOf(agent ?? self.terminal) : [];
     const address = chatMode ? agent : self.terminal;
+    const showHtmlHint = self.focused && self.terminal && !self.terminal.includes("/") && window()?.platform === "macos";
 
     return h_flex()
       .id(`pane-head-${pane}`)
@@ -335,7 +336,8 @@ export default class Pane extends View {
       .child(div().flex_none().max_w(260).min_w(0).truncate().font_medium().text_color(t.foreground).child(name))
       .when(Boolean(address), (el) => el.child(this.addressChip(t, address, pane)))
       .child(div().flex_shrink_1().min_w(0).truncate().text_color(t.dim).child(folder(board ? null : p.cwd)))
-      .child(div().flex_1())
+      .child(div().flex_1().min_w(0).truncate().text_size(TEXT.id).text_color(t.muted)
+        .when(showHtmlHint, (el) => el.child("⌘-click .html to open in browser")))
       .when(p.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(p.status === "blocked", (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(RADIUS.control).bg(`${t.blocked}26`).text_size(TEXT.id).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(p.status === "done", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
