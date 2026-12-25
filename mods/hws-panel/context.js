@@ -215,7 +215,8 @@ export function backlogRow(item) {
   const source = String(item?.kind ?? "");
   const id = item?.id ?? null;
   const title = oneLine(item?.title) || (source === "session" && id ? `Session ${String(id).slice(0, 8)}` : String(id ?? source));
-  const cite = CITE_KINDS.has(source) && id ? { kind: source, value: String(id) } : null;
+  const cite = CITE_KINDS.has(source) && id ? { kind: source, value: String(id),
+    ...(item.tool ? { tool: item.tool } : {}), ...(item.source === "history" ? { readOnly: true } : {}) } : null;
   return { source: item?.type === "note" ? "note" : source, title: item?.edited ? `${title} (edited)` : title, at: item?.at ?? null, cite };
 }
 

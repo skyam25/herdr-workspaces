@@ -974,6 +974,7 @@ export default class Work extends View {
     const actions = h_flex()
       .id(`actions-${key}`)
       .flex_none()
+      .flex_wrap()
       .pl(16)
       .pr(4)
       .pb(4)

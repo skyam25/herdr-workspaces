@@ -33,7 +33,20 @@ const text = { type: 'string' };
 const flag = { type: 'boolean' };
 const repeated = { type: 'string', multiple: true };
 
+// Sidebar refreshes must still work while the optional browser command is being installed.
+async function runBrowser(flags, positionals) {
+  const { browser } = await import('./commands/browser.js');
+  return browser(flags, positionals);
+}
+
+// Keep optional discovery code out of high-frequency workspace list calls.
+const project = name => async (...args) => (await import('./commands/project.js'))[name](...args);
 const ROUTES = [
+  { path: ['connect'], run: project('connect'), options: { workspace: text, folder: text, files: text, history: text, startup: text, disconnect: flag, exclude: text, include: text } },
+  { path: ['recall'], run: async (...args) => (await import('./history.js')).recall(...args), options: { workspace: text, focus: text }, positionals: 'any' },
+  { path: ['sources'], run: async (...args) => (await import('./sources.js')).sources(...args), options: { workspace: text, file: text, input: text, section: text, ack: text, version: text } },
+  { path: ['brief'], run: project('brief'), options: { workspace: text, focus: text } },
+  { path: ['catch-up'], run: project('catchUp'), options: { workspace: text, focus: text, tool: text, model: text, mode: text, save: flag, config: flag, open: flag, space: text } },
   { path: ['new', 'terminal'], run: newTerminal, prunes: true, options: { folder: text } },
   {
     path: ['new', 'workspace'],
@@ -103,11 +116,12 @@ const ROUTES = [
   { path: ['artifact', 'list'], run: artifactList, options: { workspace: text } },
   { path: ['artifact', 'terminal'], run: artifactTerminal, options: {}, positionals: 1 },
   { path: ['artifact', 'set'], run: artifactSet, options: { status: text, supersedes: text }, positionals: 1 },
-  { path: ['artifact', 'add'], run: artifactAdd, options: { file: text, url: text, 'in-place': flag, title: text, workspace: text } },
+  { path: ['artifact', 'add'], run: artifactAdd, options: { file: text, url: text, 'in-place': flag, title: text, workspace: text, shared: flag, scope: text } },
   { path: ['artifact', 'scan'], run: artifactScan, options: { workspace: text } },
   { path: ['link'], run: link, options: {}, positionals: 1 },
   { path: ['review'], run: review, options: { title: text, terminal: text, 'in-pane': flag, window: flag }, positionals: 1 },
   { path: ['view'], run: view, options: { terminal: text, 'in-pane': flag, window: flag, raw: flag }, positionals: 'any' },
+  { path: ['browser'], run: runBrowser, options: { terminal: text, standalone: flag, 'chat-tab': text }, positionals: 'any', usage: '[URL|FILE]' },
   { path: ['ask'], run: ask, options: { title: text, file: text, terminal: text, 'in-pane': flag, window: flag } },
   { path: ['todo', 'list'], run: todoList, options: { archived: flag, reports: flag, counts: flag, space: text } },
   {
@@ -152,7 +166,7 @@ const ROUTES = [
   { path: ['tidy', 'start'], run: tidyStart, options: { workspace: text, pane: text, here: flag } },
   { path: ['tidy', 'apply'], run: tidyApply, options: { file: text, skip: text, workspace: text } },
   { path: ['tidy', 'stop'], run: tidyStop, options: { workspace: text } },
-  { path: ['decision', 'add'], run: decisionAdd, options: { title: text, why: text, 'decided-at': text, cites: text, replaces: text, workspace: text } },
+  { path: ['decision', 'add'], run: decisionAdd, options: { title: text, why: text, scope: text, 'decided-at': text, cites: text, replaces: text, workspace: text } },
   { path: ['decision', 'list'], run: decisionList, options: { workspace: text } },
   { path: ['parent'], run: parent, options: {} },
   { path: ['close'], run: close, prunes: true, options: { workspace: text, keep: flag, trash: flag } },
@@ -178,7 +192,7 @@ function helpFor(words) {
   const routes = ROUTES.filter(({ path, hidden }) => words.every((word, index) => path[index] === word) && (!hidden || words.length === path.length));
   if (routes.length === 0) return USAGE;
   const describe = ({ type }, name) => (type === 'boolean' ? `--${name}` : `--${name} X`);
-  return routes.map(({ path, options }) => `hws ${[...path, ...Object.entries(options).map(([name, option]) => describe(option, name))].join(' ')}`).join('\n');
+  return routes.map(({ path, options, usage }) => `hws ${[...path, usage, ...Object.entries(options).map(([name, option]) => describe(option, name))].filter(Boolean).join(' ')}`).join('\n');
 }
 
 function findRoute(args) {
@@ -263,7 +277,15 @@ export async function main(argv) {
     const route = findRoute(args);
     const { flags, positionals } = parseRouteArgs(route, args);
     assertOwnStateRoot();
-    if (route.prunes) prune();
+    if (process.env.HWS_CATCH_UP_MODE === 'brief') {
+      const name = route.path.join(' ');
+      const read = ['list', 'current', 'register', 'context', 'agents', 'decision list', 'search', 'session read',
+        'session search', 'brief', 'recall', 'tidy status', 'todo list', 'artifact list', 'artifact scan', 'space match'];
+      if (!read.includes(name) && !(name === 'catch-up' && !flags.open && !flags.save) &&
+          !(name === 'sources' && !flags.ack && !flags.input)) {
+        throw new HwsError('Brief-only sessions cannot apply workspace changes.');
+      }
+    } else if (route.prunes) prune();
     const result = await route.run(flags, positionals);
     printResult(result, json);
   } catch (error) {

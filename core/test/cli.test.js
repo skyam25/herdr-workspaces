@@ -1,7 +1,47 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
 
 import { sandbox } from './helpers.js';
+
+// Exercise a partial checkout without moving files under the running desktop app.
+function partialCheckout(t, missing) {
+  const box = sandbox(t);
+  const bin = join(box.dir, 'bin/hws');
+  cpSync(new URL('../../bin/hws', import.meta.url), bin);
+  cpSync(new URL('../', import.meta.url), join(box.dir, 'core'), {
+    recursive: true,
+    filter: (path) => !['test', missing].includes(basename(path)),
+  });
+  return (...args) => spawnSync(bin, args, { env: box.environment, encoding: 'utf8' });
+}
+
+test('both sidebar lists work while the browser command is missing', (t) => {
+  const run = partialCheckout(t, 'browser.js');
+  for (const flags of [[], ['--archived']]) {
+    const result = run('list', ...flags, '--json');
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), []);
+  }
+  const browser = run('browser', '--json');
+  assert.equal(browser.status, 1);
+  assert.match(JSON.parse(browser.stdout).error, /browser\.js/);
+});
+
+test('startup failures name the missing file in JSON and plain text', (t) => {
+  const run = partialCheckout(t, 'cli.js');
+  const json = run('list', '--json');
+  assert.equal(json.status, 1);
+  const { error } = JSON.parse(json.stdout);
+  assert.match(error, /cli\.js/);
+  assert.doesNotMatch(error, /node:internal/);
+  for (const args of [['list'], ['surface', 'cli', '--', 'status', '--json']]) {
+    const plain = run(...args);
+    assert.deepEqual([plain.status, plain.stdout, plain.stderr.trim()], [1, '', error]);
+  }
+});
 
 test('unknown commands and flags exit 2', (t) => {
   const box = sandbox(t);

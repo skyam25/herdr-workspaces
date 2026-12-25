@@ -86,7 +86,7 @@ export function openRowMenu(target) {
   openOverlay({ mod: MOD, kind: "popup", width: MENU_WIDTH, height, props: { ...target, view: "row-menu" } });
 }
 
-// One menu item. It closes the menu and then acts.
+// A submit handler can keep the menu open while it runs. Other items close it first.
 export function menuRow(t, item, overlay) {
   return h_flex()
     .id(`row-menu-${item.id}`)
@@ -97,10 +97,10 @@ export function menuRow(t, item, overlay) {
     .rounded(5)
     .cursor_pointer()
     .hover((s) => s.bg(t.hover))
-    .on_click(() => {
+    .on_click(item.submit ?? (() => {
       closeOverlay(overlay);
       item.open();
-    })
+    }))
     .child(item.label);
 }
 

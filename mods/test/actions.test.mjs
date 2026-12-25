@@ -31,13 +31,13 @@ const openArgs = (H) => hwsCalls(H).map((c) => c.args);
 test("a terminal agent's menu has the rows every agent gets", async () => {
   world();
   const m = await mount("hws-actions", TERMINAL);
-  assert.deepEqual(rows(m), ["Sketch", "Write a note", "Review a page…", "Tasks", "Outputs"]);
+  assert.deepEqual(rows(m), ["Sketch", "Write a note", "Review a page…", "Open browser", "Tasks", "Outputs"]);
 });
 
 test("a flipped agent with a reply gets every row in table order", async () => {
   world();
   const m = await mount("hws-actions", { ...FLIPPED, lastReply: "Done." });
-  assert.deepEqual(rows(m), ["Sketch", "Write a note", "Write a note from last reply", "Review last reply", "Review a page…", "Attach file…", "Tasks", "Outputs"]);
+  assert.deepEqual(rows(m), ["Sketch", "Write a note", "Write a note from last reply", "Review last reply", "Review a page…", "Open browser", "Attach file…", "Tasks", "Outputs"]);
 });
 
 // The 240px popup leaves 191px for a label after padding, icon and gap. At 13px a
@@ -52,7 +52,7 @@ test("every fixed row fits the 240px popup", async () => {
 test("Orchestrate this space comes last, after its own divider", async () => {
   world(IN_WORKSPACE);
   const m = await mount("hws-actions", { ...TERMINAL, space: "spc1", cwd: "/w/proj" });
-  assert.deepEqual(rows(m), ["Sketch", "Write a note", "Review a page…", "Tasks", "Outputs", "Orchestrate this space"]);
+  assert.deepEqual(rows(m), ["Sketch", "Write a note", "Review a page…", "Open browser", "Tasks", "Outputs", "Orchestrate this space"]);
   const last = m.render().node.children.at(-1).node;
   assert.equal(last.children.length, 2);
   assert.equal(last.children[1].node.id, "orchestrate");
@@ -98,6 +98,16 @@ test("a failing orchestrator start shows its message and keeps the menu open", a
 
   assert.match(m.text(), /claude is not installed/);
   assert.deepEqual(H.closed, []);
+});
+
+test("Open browser uses the same terminal in Terminal and Chat", async () => {
+  for (const props of [TERMINAL, FLIPPED]) {
+    const H = world({ panes: [CHAT_PANE] });
+    const m = await mount("hws-actions", props);
+    await m.click("browser");
+    assert.deepEqual(openArgs(H), [["browser", "--terminal", "t1", ...(props.chat ? ["--chat-tab", "tb1"] : []), "--json"]]);
+    assert.deepEqual(H.closed, ["ov1"]);
+  }
 });
 
 test("Sketch opens a board beside the terminal and closes the menu", async () => {

@@ -187,7 +187,12 @@ function pointerRecord(manifest, flags) {
     if (flags.file !== undefined) throw new UsageError('pass --file or --url, not both');
     if (!/^https?:\/\//i.test(flags.url)) throw new UsageError('--url must start with http:// or https://');
     requireKept(manifest, '--url');
-    return { type: 'link', path: flags.url, prompt: flags.url, url: flags.url, title: flags.title || flags.url };
+    const scope = flags.scope?.trim();
+    if (flags.scope !== undefined && (!scope || scope.length > 160 || /[\x00-\x1f\x7f]/.test(scope))) {
+      throw new UsageError('Use a one-line scope of 1 to 160 characters');
+    }
+    return { type: 'link', path: flags.url, prompt: flags.url, url: flags.url, title: flags.title || flags.url,
+      ...(flags.shared || scope ? { shared: true, scope: scope ?? '' } : {}) };
   }
   requireKept(manifest, '--in-place');
   const path = realOf(resolve(requireFlag(flags, 'file')));
@@ -204,7 +209,16 @@ function record(fields) {
 function addPointer(flags) {
   const manifest = resolveWorkspace(flags);
   const fields = pointerRecord(manifest, flags);
-  const existing = manifest.artifacts.find((item) => item.path === fields.path);
+  let existing = manifest.artifacts.find((item) => item.path === fields.path);
+  if (existing && fields.shared) {
+    updateManifest(manifest.id, draft => {
+      existing = draft.artifacts.find(item => item.id === existing.id);
+      if (!existing) throw new HwsError('The link changed. Check the current list of artifacts.');
+      existing.shared = true;
+      existing.scope = fields.scope || existing.scope || '';
+      if (flags.title) existing.title = flags.title;
+    });
+  }
   if (existing) return { data: { ...existing, workspace: manifest.id, existing: true }, text: `${fields.path} is already ${existing.id}` };
   const artifact = record(fields);
   updateManifest(manifest.id, (draft) => {
@@ -215,6 +229,7 @@ function addPointer(flags) {
 }
 
 export function artifactAdd(flags) {
+  if (flags.url === undefined && (flags.shared || flags.scope !== undefined)) throw new UsageError('--shared and --scope require --url');
   if (flags.url !== undefined || flags['in-place']) return addPointer(flags);
   const source = resolve(requireFlag(flags, 'file'));
   if (!existsSync(source)) throw new HwsError(`no file ${source}`);

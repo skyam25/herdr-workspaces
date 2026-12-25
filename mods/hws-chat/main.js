@@ -24,12 +24,14 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, Scrollbar, VirtualListScrollHandle, TextView, v_virtual_list, InputState, Input } from "gpui-base";
-import { focused, props, run, theme, home, hc, exec, shared, setShared, window, settings, playSound, notify, appHome, readTextFile, writeTextFile, nextCommand, openOverlay, knownAgents, machines, layout, pickFiles } from "herdr";
+import { checking, focused, props, run, theme, home, hc, exec, shared, setShared, window, settings, playSound, notify, appHome, readTextFile, writeTextFile, nextCommand, openOverlay, knownAgents, machines, layout, pickFiles } from "herdr";
 import { waitForChange } from "./watch.js";
 import { agents, panes, terminals, spaces, inRender } from "./live.js";
 import * as fs from "fs/promises";
-import { FIND, LOG, Conversation, records, resultText, summary, excerpt, names, pilotLine } from "./core/chat-log.js";
+import { FIND, findArgs, LOG, Conversation, records, resultText, summary, excerpt, names, pilotLine } from "./core/chat-log.js";
 import { BgJobs } from "./core/bg-jobs.js";
+import { destinationLines, hasTargets, remoteRows } from "./destinations.js";
+import { openCodeTarget, transcriptKind, transcriptNames, transcriptArgs } from "./core/transcripts.js";
 import { ChatReader } from "./core/chat-reader.js";
 import { words, howAnswered, codexOnScreen, codexSteps } from "./core/asks.js";
 // The rows' words and rules the web app's chat draws by too (core/chat-view.js).
@@ -110,7 +112,7 @@ const personHc = asPerson({ hc, exec });
 // This machine's name in herdr-core, once known: another machine's agent writes our terminals as "<it>/t75" (SHEP-12).
 let ownName = null, askedName = false;
 const coreName = () => {
-  if (!askedName) { askedName = true; hc(["server", "status"]).then((r) => { ownName = JSON.parse(r.stdout || "{}")?.core?.name || null; }).catch(() => { askedName = false; }); }
+  if (!askedName && !checking()) { askedName = true; hc(["server", "status"]).then((r) => { ownName = JSON.parse(r.stdout || "{}")?.core?.name || null; }).catch(() => { askedName = false; }); }
   return ownName;
 };
 // When an ask was made: its id is <terminal>.<seconds>.<pid> (ask-hook.sh), taken at the end of
@@ -290,7 +292,9 @@ export default class Chat extends View {
 
     // The pane fades in once its conversation is ready, or after a short wait at most.
     this.revealed = this.inner || this.thread;
-    if (!this.revealed) cx.timer.after(REVEAL_LATEST_MS, (cx) => { this.revealed = true; cx.notify(); });
+    if (!this.revealed) cx.timer.after(REVEAL_LATEST_MS, (cx) => {
+      if (!this.revealed) { this.revealed = true; cx.notify(); }
+    });
 
     this.heights = new Map();
     // When each row's height was first measured: kept measuring a few seconds after (measurer).
@@ -1145,6 +1149,81 @@ export default class Chat extends View {
 
   // ---- following the log --------------------------------------------------------------------
 
+  // Mutable transcripts are read as snapshots. OpenCode's home screen has
+  // no session yet; keep the composer and pending messages in Chat.
+  async readTranscript(kind, t, cx) {
+    const pid = t.foreground.pid;
+    const addr = this.addr;
+    if (this.kind !== kind || this.snapshotPid !== pid) {
+      this.path = null;
+      this.reset();
+      this.kind = kind;
+      this.snapshotPid = pid;
+      this.snapshotRevision = "";
+      this.snapshotTarget = "";
+      this.snapshotMisses = 0;
+      this.screenText = null;
+      this.cmds = [];
+      this.set("finding", cx);
+    }
+    const target = kind === "opencode" ? openCodeTarget(t) : "";
+    const cwd = t.foreground.cwd ?? t.cwd;
+    const sameTarget = this.snapshotTarget === target && this.snapshotCwd === cwd;
+    const args = transcriptArgs(kind, t, sameTarget ? this.snapshotRevision : "", target);
+    let data;
+    if (args) {
+      try {
+        const result = await exec("python3", args, { on: this.machine });
+        if (result.code === 0 && result.stdout) data = JSON.parse(result.stdout);
+      } catch {}
+    }
+    if (this.addr !== addr || this.snapshotPid !== pid) return;
+    this.snapshotTarget = target;
+    this.snapshotCwd = cwd;
+    if (data?.unchanged) {
+      this.snapshotMisses = 0;
+      if (data.revision) this.snapshotRevision = data.revision;
+      this.set("ready", cx);
+      return;
+    }
+    if (kind === "opencode" && !data?.items) {
+      // A transient read failure shouldn't unmount the list. Only retain a
+      // verified session, never a folder guess or another tab's messages.
+      if (sameTarget && target.startsWith("ses_") && this.snapshotRevision) {
+        this.snapshotMisses++;
+        if (this.snapshotMisses <= 2) return;
+      }
+      // Never put the full-screen TUI in a code block. A missing or ambiguous
+      // transcript is different from a new conversation.
+      const unavailable = target !== "home";
+      if (sameTarget && this.phase === "ready" && this.historyUnavailable === unavailable) return;
+      this.historyUnavailable = unavailable;
+      this.snapshotRevision = "";
+      data = { items: [] };
+    } else if (!data?.items?.length && kind !== "opencode") {
+      const r = await hc(["read", addr]).catch(() => null);
+      if (this.addr !== addr) return;
+      if (r?.code !== 0) { this.set("none", cx); return; }
+      const screen = r.stdout.trimEnd();
+      if (screen === this.screenText && this.phase === "ready") return;
+      this.screenText = screen;
+      this.snapshotRevision = "";
+      data = { items: [{ kind: "note", id: "live-terminal", text: "Live terminal · Saved conversation unavailable" },
+        { kind: "code", id: "live-screen", code: screen }] };
+    } else {
+      this.snapshotMisses = 0;
+      this.historyUnavailable = false;
+      this.screenText = null;
+      this.snapshotRevision = data.revision;
+    }
+    if (kind !== "opencode" || !sameTarget || !this.conv) this.conv = new Conversation(kind);
+    this.conv.items = data.items;
+    this.settlePending();
+    this.stick = true;
+    this.phase = "ready";
+    cx.notify();
+  }
+
   // The agent's process and its log, again every few seconds: a /clear, a resume or a new
   // agent started in the same terminal writes another file.
   async locate(cx) {
@@ -1185,7 +1264,7 @@ export default class Chat extends View {
     const pane = this.lastPane ?? (this.slot && this.slotRec()?.pane) ?? null;
     if (!this.thread && !this.inner && !this.swapping && !t.labels?.["herdr.chat"] && pane && !panes().some((p) => p.terminal === this.addr)
       && panes().some((p) => p.pane === pane && p.mod === "hws-chat")) await hc(["label", this.addr, `herdr.chat=${pane}`]);
-    const kind = KINDS[t.status?.app] ?? KINDS[t.foreground?.name];
+    const kind = KINDS[t.status?.app] ?? KINDS[t.foreground?.name] ?? transcriptKind(t);
     if (!kind) {
       // Quit from here (/exit): the chat goes with it.
       if (this.quitting()) { this.exited(cx); return; }
@@ -1198,6 +1277,13 @@ export default class Chat extends View {
       return;
     }
     this.t = t;
+    if (transcriptNames[kind]) return this.readTranscript(kind, t, cx);
+    if (this.snapshotPid) {
+      this.snapshotPid = null;
+      this.screenText = null;
+      this.reset();
+      this.set("finding", cx);
+    }
     this.loadFirst(cx, t.labels);
     this.argv = t.foreground?.argv ?? t.argv ?? null;
     const pid = t.foreground?.pid;
@@ -1211,7 +1297,7 @@ export default class Chat extends View {
       cx.spawn(async (cx) => { await this.loadReach(); cx.notify(); });
       if (this.assistant()) cx.spawn(async (cx) => { await this.loadSpaceTasks(); cx.notify(); });
     }
-    const f = await exec("sh", ["-c", FIND, "chat", kind, String(pid)], { on: this.machine });
+    const f = await exec("sh", ["-c", FIND, ...findArgs(kind, pid, t)], { on: this.machine });
     let path = f.stdout.trim().split("\n").pop() ?? "";
     // Not in its session yet (no report, no turn): perhaps on its own start screen, which
     // shows as a card under an empty chat.
@@ -1445,7 +1531,7 @@ export default class Chat extends View {
     // /model (with or without a name) never reaches the CLI, which would keep it as the default
     // for every later agent: it opens the model picker instead, that model chosen.
     const mm = !msg.files.length && /^\/model(?:\s+(\S+))?\s*$/i.exec(text);
-    if (mm) { this.quote = msg.quote; this.modelCommand(mm[1] ?? null, cx); this.saveSoon(cx); cx.notify(); return; }
+    if (mm && !transcriptNames[this.kind]) { this.quote = msg.quote; this.modelCommand(mm[1] ?? null, cx); this.saveSoon(cx); cx.notify(); return; }
     note("send", { n: msg.files.length });
     if (hold && this.status() === "working") this.queue.push(msg);
     else this.deliver(msg, cx);
@@ -1484,7 +1570,7 @@ export default class Chat extends View {
   deliver(msg, cx) {
     // /model never reaches the CLI by any way in (held, or sent by another mod): send() says why.
     const mm = !msg.files?.length && /^\/model(?:\s+(\S+))?\s*$/i.exec(msg.text ?? "");
-    if (mm) { this.modelCommand(mm[1] ?? null, cx); return; }
+    if (mm && !transcriptNames[this.kind]) { this.modelCommand(mm[1] ?? null, cx); return; }
     if (this.phase === "fresh") { this.startAgent(msg, cx); return; }
     // The CLI shows its own start screen (a card here): typed words could pick one of its
     // choices, so they wait until it is answered (drainQueue()).
@@ -1503,7 +1589,9 @@ export default class Chat extends View {
       paths: msg.files.filter((f) => f.image).map((f) => f.path), at: Date.now(), sent: body,
       match: norm(withoutLeadingLabels(msg.text)).slice(0, 60) || null, msg };
     this.pending.push(p);
-    const menu = msg.files.length ? null : slash.opensMenu(this.kind, msg.text);
+    const menu = msg.files.length ? null : transcriptNames[this.kind]
+      ? /^\/([\w-]+)(?:\s|$)/.exec(msg.text)?.[1] : slash.opensMenu(this.kind, msg.text);
+    const recipient = this.snapshotPid ? { addr: this.addr, kind: this.kind, pid: this.snapshotPid, target: this.snapshotTarget } : null;
     if (menu) this.note = { id: `note-${msg.id}`, text: `/${menu} opens a menu in the terminal. Switching to it.` };
     cx.spawn(async (cx) => {
       let r;
@@ -1524,6 +1612,13 @@ export default class Chat extends View {
         p.sent = [body, ...paths].filter(Boolean).join("\n\n");
         // (a message with pictures: its Enter again if Claude Code lost it, sendTyped(); one that stayed in its box
         // last time gets only its Enter now, never typed twice)
+        if (recipient) {
+          const live = JSON.parse((await hc(["get", recipient.addr, "--json"])).stdout);
+          if (this.addr !== recipient.addr || live.state !== "live" || live.foreground?.pid !== recipient.pid || transcriptKind(live) !== recipient.kind)
+            throw new Error("The agent changed. Check the terminal before sending again.");
+          if (recipient.kind === "opencode" && openCodeTarget(live) !== recipient.target)
+            throw new Error("The OpenCode session changed. Check the terminal before sending again.");
+        }
         r = await sendTyped(this.sendIo(cx), this.addr, this.kind, p.sent, SETTLE, !!msg.stuck);
         msg.stuck = !!r.stuck;
         // Its own dialog is open in its terminal (a question or a permission with no card
@@ -1537,6 +1632,7 @@ export default class Chat extends View {
       // In the agent's terminal now: it's sent. The log has it only once taken, so it shows as
       // sent from here.
       p.delivered = true;
+      if (this.screenText != null) this.pending = this.pending.filter(x => x !== p);
       cx.notify();
       // Mid-turn, Claude Code holds a typed message until its turn ends ("ctrl+enter to send
       // now"): send it now, so the agent takes it at once (it steers).
@@ -2022,6 +2118,7 @@ export default class Chat extends View {
 
   // The tasks a message mentions: by their id (HAT-1, from herdr-task's `ref`) or as #4.
   mentioned(text) {
+    if (!this.tasks?.length) return [];
     const t = String(text ?? "");
     // Every message asks on every render: kept per text until the task list changes (HERD-94).
     if (this.mentionsOf !== this.tasks) { this.mentionsOf = this.tasks; this.mentions = new Map(); }
@@ -2459,7 +2556,7 @@ export default class Chat extends View {
     this.callHelp = false;
     // the voice agent's screen tool reads and acts on this window (call-screen.js): refs start again each call
     this.callScreen = new CallScreen(this);
-    const name = `${agent.NAMES[this.kind] ?? "the agent"}`;
+    const name = `${transcriptNames[this.kind] ?? agent.NAMES[this.kind] ?? "the agent"}`;
     await exec("sh", ["-c", 'rm -rf "$1" "$1.level" && mkdir -p "$1/in" && touch "$1/alive"', "x", dir]);
     this.callRecent();
     this.callWhereWas = null;
@@ -2669,7 +2766,7 @@ export default class Chat extends View {
     if (c) {
       const tab = panes().find((p) => p.pane === mine)?.tab ?? null;
       all[mine] = { phase: c.phase, who: c.who, muted: c.muted, started: c.started, beat: c.beat ?? Date.now(),
-        name: agent.NAMES[this.kind] ?? "the agent", tab, said: c.said ?? "" };
+        name: transcriptNames[this.kind] ?? agent.NAMES[this.kind] ?? "the agent", tab, said: c.said ?? "" };
     } else if (all[mine]) delete all[mine];
     else return;
     setShared("chat.calls", all);
@@ -2683,6 +2780,7 @@ export default class Chat extends View {
   // ---- model button and picker -----------------------------------------------------------------
 
   current() {
+    if (transcriptNames[this.kind]) return { label: transcriptNames[this.kind] };
     if (!this.kind) return null;
     // A resumed conversation's log names the model it ran on before: until this process
     // writes, its arguments and settings say what it runs on.
@@ -2696,6 +2794,7 @@ export default class Chat extends View {
   // works out everything it shows (both agents' models, efforts, permission modes) and passes
   // it as props. `at`: where the button was pressed, in the window.
   openPicker(at, cx, name = null) {
+    if (transcriptNames[this.kind]) return;
     const c = this.current();
     if (!c || this.picking) return;
     this.picking = true;
@@ -2883,6 +2982,14 @@ export default class Chat extends View {
       .when(actions.length > 0, (el) => el.child(h_flex().pt(8).gap(6).children(actions)));
   }
 
+  emptyConversation(t, open, st) {
+    if (this.kind !== "opencode") return this.notice(t, "No messages", "Write to the agent below.");
+    if (this.historyUnavailable) {
+      return this.notice(t, "OpenCode history unavailable", "Open Terminal to see the current conversation.", st === "blocked" ? [] : [open]);
+    }
+    return this.notice(t, "What would you like OpenCode to do?", "Send a message below to get started.");
+  }
+
   // ---- the conversation's rows ----------------------------------------------------------------
 
   rows() {
@@ -2974,7 +3081,7 @@ export default class Chat extends View {
         // Its actions in a band row under it (the row above draws them too: band()).
         if (x.text) {
           const bar = { id: `b:${x.id}`, of: x.id, target: x.text, text: x.text, side: "user", at: x.at, pills: this.pills(x.id),
-            acts: bandActs("user", x.text, { from: x.from }) };
+            acts: transcriptNames[this.kind] ? ["reply", "copy"] : bandActs("user", x.text, { from: x.from }) };
           out[out.length - 1] = { ...out[out.length - 1], bar };
           out.push({ kind: "band", id: `ab:${x.id}`, bar });
         }
@@ -2996,13 +3103,20 @@ export default class Chat extends View {
             out.push({ kind: "code", id: `${x.id}:c${n}`, lang: p.lang, code: p.code, clip: clip(n) });
           }
         });
+        if (this.machine && hasTargets(x.text)) {
+          const message = out.splice(first);
+          for (const row of message) {
+            if (row.kind === "agent") out.push(...remoteRows(row));
+            else out.push(row);
+          }
+        }
         if (fold) out.push({ kind: "fold", id: `fold:${x.id}`, of: x.id, open: fold.open });
         // Every message of the agent's gets its own actions and reactions, also while it works;
         // only the one it may still be writing (the newest, while working) waits. The actions go
         // under its last row.
         if (!(working && i === items.length - 1) && out.length > first) {
           const bar = { id: `b:${x.id}`, of: x.id, target: x.text, text: x.text, side: "agent", at: x.at, pills: this.pills(x.id),
-            acts: bandActs("agent", x.text, { fork: Boolean(this.kind) }) };
+            acts: bandActs("agent", x.text, { fork: Boolean(KINDS[this.kind]) }) };
           out[out.length - 1] = { ...out[out.length - 1], bar };
           out.push({ kind: "band", id: `ab:${x.id}`, bar });
         }
@@ -3120,14 +3234,14 @@ export default class Chat extends View {
 
   // Whose ask a card shows: the CLI's short name ("Claude asks").
   cli() {
-    return this.kind === "codex" ? "Codex" : "Claude";
+    return transcriptNames[this.kind] ?? (this.kind === "codex" ? "Codex" : "Claude");
   }
 
   // The empty box's words: whom it writes to.
   placeholder() {
     if (this.role === "coordinator" || assistant(this.t)) return "Message the Assistant";
     if (this.thread && this.taskRef) return `Message ${this.taskRef}`;
-    return `Message ${agent.NAMES[this.kind] ?? "the agent"}`;
+    return `Message ${transcriptNames[this.kind] ?? agent.NAMES[this.kind] ?? "the agent"}`;
   }
 
   // A user message the person didn't type, in words for its quiet row, else null: the session's
@@ -3166,6 +3280,7 @@ export default class Chat extends View {
       case "top": case "loading": case "note": return 36;
       case "brief": return !x.activity && this.briefOpen(x) ? (x.who ? 46 + lines(x.text, w - 50) * 20 : 32 + lines(x.text, w) * 19) : 20;
       case "replyref": return 22;
+      case "links": return (x.preview ? 34 : 14) + this.pathLines(x.text).length * 18;
       case "chips": return 30;
       case "imgs": return this.fitThumbs(x.paths).h + 8;
       case "codehead": return 34;
@@ -3226,6 +3341,10 @@ export default class Chat extends View {
         .when(bar.side === "user" && p.what === "time", (el) => el.justify_end())
         .child(p.what === "time" ? div().pr(bar.side === "user" ? 4 : 0).pl(bar.side === "user" ? 0 : 4).text_size(11.5).text_color(t.dim).child(p.text)
           : p.pill ? pill(p.pill) : icon(p.what))));
+  }
+
+  pathLines(text) {
+    return destinationLines(text, Math.max(12, Math.floor((Math.min(this.width || 600, COLUMN) * 0.8 - 80) / 8)));
   }
 
   rowBare(x, t, pre = "") {
@@ -3315,8 +3434,17 @@ export default class Chat extends View {
       case "imgs":
         return col(h_flex().w_full().gap(THUMB_GAP).items_start().justify_end().when(Boolean(x.faded), (el) => el.opacity(0.55))
           .children(this.fitThumbs(x.paths).boxes.map((b) => this.shot(t, b).cursor_pointer())), 18, 4);
+      case "links":
+        return col(h_flex().max_w(most).py(6).px(10).gap(8).items_center().cursor_pointer().rounded(7)
+          .bg(t.surface).hover(s => s.bg(t.hover)).text_size(12).text_color(t.accent)
+          .when(!x.preview, el => el.child(svg("mods/hws-chat/file.svg").size(14).flex_none()))
+          .child(v_flex().min_w(0).flex_1()
+            .when(x.preview, el => el.child(div().h(20).truncate().font_medium().text_color(t.foreground)
+              .child(`${x.label || "Preview"} · ${this.machine}`)))
+            .children(this.pathLines(x.text).map(line => div().font_family("Menlo").h(18).child(line))))
+          .child(svg("mods/workspace-chrome/chevron-right.svg").size(13).flex_none()), 18, 1);
       case "agent":
-        return pad(theirs(x.text));
+        return pad(theirs(x.display ?? x.text));
       case "codehead": {
         const done = this.copied === x.id;
         return col(h_flex().w_full().h(28).pl(12).pr(4).items_center().rounded_t(8).bg(t.surface).border_1().border_b(0).border_color(t.border)
@@ -3434,12 +3562,23 @@ export default class Chat extends View {
       .child(v_flex().absolute().left(0).right(0).bottom(0).children(fade.map((o) => div().w_full().h(8).bg(bg).opacity(o))));
   }
 
+  // Virtual lists report the message key, not the character under the pointer.
+  messageLinks(key, rows) {
+    const row = rows.find(r => r.id === key);
+    if (!row) return;
+    const text = row.text ?? row.code ?? row.bar?.text;
+    if (!text) return;
+    openOverlay({ mod: "hws-links", kind: "popup", width: 496, height: 300,
+      props: { ...(row.kind === "links" ? { target: text, label: row.label } : { text }), machine: this.machine, cwd: this.t?.foreground?.cwd ?? this.t?.cwd } });
+  }
+
   // A press on a row: open a tools row, copy a code block, or a message action.
   clickRow(key, rows, cx, sizes) {
     const row = rows.find((r) => r.id === key);
     if (!row) return;
     const bar = this.hitBar(row);
     if (bar) { this.act(row.bar, bar, cx); cx.notify(); return; }
+    if (row.kind === "links") return this.messageLinks(key, rows);
     if (row.kind === "tools") {
       if (this.opened.has(key)) this.opened.delete(key);
       else { this.opened.add(key); this.loadResults(row, cx); }
@@ -3599,6 +3738,7 @@ export default class Chat extends View {
 
   // A look at the agent's processes when one is due, and the open row's last lines again.
   async lookJobs(cx) {
+    if (transcriptNames[this.kind]) return;
     const pid = this.t?.foreground?.pid;
     if (!pid || !this.conv || this.phase !== "ready") return;
     const jobs = this.bgJobs;
@@ -3987,6 +4127,7 @@ export default class Chat extends View {
 
   // The bottom row's left part, the same in a call and out of it: what the agent runs on (opens the picker; not during a call).
   pickParts(t, open) {
+    if (transcriptNames[this.kind]) return [div().pl(8).text_size(12).text_color(t.muted).child(transcriptNames[this.kind])];
     const live = this.current();
     if (live?.label || live?.model) remember(lastPick, this.addr, live);
     const c = live?.label || live?.model ? live : lastPick.get(this.addr) ?? live;
@@ -4166,7 +4307,7 @@ export default class Chat extends View {
   // Reads the CLI's status lines while this chat's tab is showing.
   readCliStatus(cx) {
     const addr = this.addr;
-    if (!addr || !this.kind || this.cliStatusReading || this.call || this.status() === "blocked") return;
+    if (!addr || !this.kind || transcriptNames[this.kind] || this.cliStatusReading || this.call || this.status() === "blocked") return;
 
     const tab = panes().find((p) => p.pane === this.myPane())?.tab;
     if (!tab || tab !== focused()?.tab) return;
@@ -4380,7 +4521,10 @@ export default class Chat extends View {
     if (st === "working" && this.lastWorking !== "working") this.workingSince = Date.now();
     if (st !== "working") this.stopping = false;
     this.lastWorking = st;
-    if (!this.revealed && !this.revealing && this.phase !== "finding") {
+    // During a flip the new pane briefly shares the old terminal's width.
+    // Measure while hidden, then reveal at the final width (or the deadline).
+    if (!this.revealed && !this.revealing && this.phase !== "finding" &&
+        !(this.kind === "opencode" && panes().some(p => p.terminal === this.addr))) {
       this.revealing = true;
       cx.timer.after(0, (cx) => { this.revealed = true; cx.notify(); });
     }
@@ -4391,7 +4535,7 @@ export default class Chat extends View {
       .on_size_change((size, cx) => {
         if (Math.abs(size.width - this.width) > 1) {
           this.width = size.width;
-          if (this.sized) this.settleWidth(cx);
+          if (this.sized && this.revealed) this.settleWidth(cx);
         }
         this.sized = true;
         this.height = size.height;
@@ -4432,7 +4576,7 @@ export default class Chat extends View {
     // agents using one are answered from here (secrets.js serveRemote()).
     this.sasks = this.addr ? this.secretCards.items(this.addr) : [];
     this.secretCards.prepare([...this.sasks, ...this.wasks.filter((a) => a.secret).map((a) => a.secret)], cx);
-    secrets.serveRemote(terminals());
+    if (!checking()) secrets.serveRemote(terminals());
     if (this.focusSecret) {
       const ask = this.sasks.find((a) => !a.kept) ?? this.wasks.find((a) => a.secret)?.secret;
       if (Date.now() - this.focusSecret > 5000) this.focusSecret = null;
@@ -4481,7 +4625,7 @@ export default class Chat extends View {
     // Following the newest, the list sits at its end: the scroll position is exactly that.
     if (this.pinned && this.listH) this.scrollTop = Math.max(0, sizes.reduce((a, b) => a + b, 0) - (this.listH - 8));
     const body = rows.length === 0
-      ? this.notice(t, "No messages", "Write to the agent below.")
+      ? this.emptyConversation(t, open, st)
       : v_flex().relative().flex_1().min_h(0).pt(8)
         .id("chat-body")
         .on_size_change((size, cx) => {
@@ -4508,7 +4652,9 @@ export default class Chat extends View {
         })
         .child(v_virtual_list("chat-rows", rows.length, sizes, (i) => rows[i].id, (range) => {
           this.range = range;
-          if (rows.length && !(range.end > range.start)) this.blank = true;
+          // An empty range while first laying out is normal. Cancel the
+          // recovery as soon as rows paint, before it can reset their heights.
+          this.blank = rows.length > 0 && !(range.end > range.start);
           // The first row on screen bounds the scroll position: keep the estimate inside it.
           const top = sizes.slice(0, range.start).reduce((a, b) => a + b, 0);
           if ((this.scrollTop ?? 0) < top || (this.scrollTop ?? 0) >= top + (sizes[range.start] ?? 0)) this.scrollTop = top;
@@ -4526,6 +4672,7 @@ export default class Chat extends View {
           });
         })
           .track_scroll(this.scroll).size_full()
+          .on_item_secondary_click((key) => this.messageLinks(key, rows))
           .on_item_click((key, cx) => this.clickRow(key, rows, cx, sizes)))
         .child(Scrollbar.vertical("chat-rows").absolute().inset_0())
         .child(this.measurer(rows, keys, t))

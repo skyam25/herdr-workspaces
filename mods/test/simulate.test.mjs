@@ -458,7 +458,7 @@ test("closing a throwaway with work opens the Keep or Trash dialog", async () =>
 test("panel outside a workspace says so and offers to make this space a workspace", async () => {
   const H = setup({ hws: { list: [] }, spaces: [{ id: "spc1", name: "api", machine: null, folder: "/made/here", tabs: [{ id: "tb1" }] }], panes: [{ pane: "p1", terminal: "t1", tab: "tb1", cwd: "/Users/me/now" }] });
   const m = await mount("hws-panel", {});
-  assert.match(m.text(), /Not in a workspace \| No workspace holds its folder\..*Make this space a workspace…/);
+  assert.match(m.text(), /Not in a workspace \| Keep working here or create a workspace\..*Create workspace here…/);
   assert.deepEqual(args(H).find((a) => a[0] === "space"), ["space", "match", "--space", "spc1", "--json"]);
   await m.click("new-workspace");
   assert.equal(H.overlays[0].mod, "hws-new");
@@ -470,7 +470,7 @@ const MATCH = (count) => ({ space: "spc1", folder: "/w/app", candidates: Array.f
 test("a plain space whose folder sits in a workspace offers to join it, then reloads", async () => {
   const H = setup({ hws: { list: [], "space match": MATCH(1), "space move": { space: "spc1", workspace: "w0" } } });
   const m = await mount("hws-panel", {});
-  assert.match(m.text(), /Not in a workspace \| Its folder belongs to work 0\..*Add this space to work 0.*Make this space a workspace…/);
+  assert.match(m.text(), /Not in a workspace \| Suggested for this folder.*work 0.*Add this space.*Create workspace here…/);
   const lists = args(H).filter((a) => a[0] === "list").length;
   await m.click("join-w0");
   assert.deepEqual(args(H).find((a) => a[1] === "move"), ["space", "move", "--space", "spc1", "--workspace", "w0", "--json"]);
@@ -480,7 +480,7 @@ test("a plain space whose folder sits in a workspace offers to join it, then rel
 test("a plain space offers at most three workspaces and shows a failed move", async () => {
   setup({ hws: { list: [], "space match": MATCH(4), "space move": { fail: "w1 has no such space" } } });
   const m = await mount("hws-panel", {});
-  assert.match(m.text(), /belongs to work 0, work 1 and work 2\./);
+  assert.match(m.text(), /Suggested for this folder.*work 0.*work 1.*work 2/);
   assert.equal(m.has("join-w2"), true);
   assert.equal(m.has("join-w3"), false);
   await m.click("join-w1");
@@ -490,13 +490,14 @@ test("a plain space offers at most three workspaces and shows a failed move", as
 test("a failed space match offers only New workspace", async () => {
   setup({ hws: { list: [], "space match": { fail: "unknown command" } } });
   const m = await mount("hws-panel", {});
-  assert.match(m.text(), /No workspace holds its folder\./);
+  assert.match(m.text(), /Keep working here or create a workspace\./);
   assert.equal(m.has("new-workspace"), true);
 });
 
 test("the panel edits the workspace instructions in a dialog", async () => {
   const H = inWorkspace();
   const m = await mount("hws-panel", {});
+  await m.click("workspace-details");
   await m.click("edit-instructions");
   const spec = H.overlays.at(-1);
   assert.equal(spec.props.view, "instructions");
@@ -518,7 +519,10 @@ test("panel shows the workspace, surfaces and artifacts newest first, and no Age
   H.panes.push({ pane: "p9", terminal: null, tab: "tb1" });
   const m = await mount("hws-panel", {});
   const text = m.text();
-  assert.match(text, /checkout demo.*~\/Projects\/checkout.*Ship the demo/);
+  assert.match(text, /checkout demo.*~\/Projects\/checkout/);
+  assert.doesNotMatch(text, /Ship the demo/);
+  await m.click("workspace-details");
+  assert.match(m.text(), /Ship the demo/);
   assert.match(text, /Open now.*flow.*sketch · Claude Code/);
   assert.doesNotMatch(text, /Agents|planner|t13/);
   assert.equal(m.has("agent-t13"), false);
@@ -604,6 +608,22 @@ test("the artifact menu names the external tool for the file type", async () => 
   assert.match(md.text(), /Open in default app/);
 });
 
+test("browser previews for workspace HTML and HTTP links use standalone tabs", async () => {
+  for (const [type, path] of [["file", "/w/a demo.htm"], ["link", "https://example.com/"]]) {
+    const H = setup({});
+    const m = await mount("hws-panel", menuFor({ id: "a", type, path }), H);
+    await m.click("row-menu-browser");
+    assert.deepEqual(args(H).at(-1), ["browser", path, "--standalone", "--json"]);
+    assert.deepEqual(H.closed, ["ov1"]);
+  }
+  const H = setup({ hws: { "browser /w/page.html": { fail: "Install herdr-web-browser first" } } });
+  const html = await mount("hws-panel", menuFor({ type: "file", path: "/w/page.html" }), H);
+  await html.click("row-menu-browser");
+  assert.match(html.text(), /Install herdr-web-browser first/);
+  const other = await mount("hws-panel", menuFor({ type: "link", path: "mailto:team@example.com" }), H);
+  assert.equal(other.has("row-menu-browser"), false);
+});
+
 test("on Linux, the artifact menu uses the desktop's clipboard tool and xdg-open", async () => {
   const H = setup({});
   H.window = { platform: "linux" };
@@ -624,6 +644,7 @@ test("the header has no New board, New note or agent hint, and keeps Instruction
   assert.equal(m.has("new-board"), false);
   assert.equal(m.has("new-note"), false);
   assert.doesNotMatch(m.text(), /Boards and notes|Click one first/);
+  await m.click("workspace-details");
   assert.equal(m.has("edit-instructions"), true);
   assert.equal(m.has("close"), false);
   assert.doesNotMatch(m.text(), /Archive workspace|Close workspace/);
@@ -632,7 +653,8 @@ test("the header has no New board, New note or agent hint, and keeps Instruction
 test("an empty instructions line offers to add them", async () => {
   inWorkspace({ ...APP, instructions: "" });
   const m = await mount("hws-panel", {});
-  assert.match(m.text(), /Add instructions… \| Search…/);
+  await m.click("workspace-details");
+  assert.match(m.text(), /Search….*Add instructions…/);
 });
 
 test("the agent stays the target when the panel takes focus", async () => {
@@ -1064,7 +1086,7 @@ test("with no agent Open note reads in the panel, and it needs a written note", 
   assert.match(m.text(), /Back \| Current note/);
   kept({ ...noAgent, files: {} });
   const unwritten = await mount("hws-panel", {});
-  assert.equal(unwritten.clickable("open-current"), false);
+  assert.equal(unwritten.has("open-current"), false);
 
   // An agent changes nothing, because a note window cannot open a file that is not written yet.
   kept({ files: {} });
@@ -1255,6 +1277,7 @@ const panelText = (n) => (typeof n === "string" ? n : (n?.children ?? []).map((c
 test("the header says where a workspace runs and keeps its files on two lines, when they differ", async () => {
   kept({}, { list: [{ ...KEPT, home: "/Users/me/Projects/checkout/05/p1" }] });
   const m = await mount("hws-panel", {});
+  await m.click("workspace-details");
   assert.equal(panelText(panelById(m, "header-runs-in")), "Runs in | ~/Projects/checkout");
   assert.equal(panelText(panelById(m, "header-files-in")), "Files in | ~/Projects/checkout/05/p1");
 });
@@ -1264,6 +1287,7 @@ test("Scratch opens the resolved path directly, even with the places editor fold
   const workspace = { ...KEPT, home: "/Users/me/Work files/checkout", places: { scratch: "tmp & drafts" } };
   const H = kept({}, { list: [workspace], "tidy status": { ...STATUS, places: { ...STATUS.places, scratch } } });
   const m = await mount("hws-panel", {});
+  await m.click("workspace-details");
   assert.equal(m.has("place-scratch"), false);
   assert.equal(panelText(panelById(m, "header-scratch")), "Scratch folder | ~/Work files/checkout/tmp & drafts | Review… | Open");
   await m.click("open-scratch");
@@ -1283,6 +1307,7 @@ const SCRATCH_REPORT = {
 test("scratch review runs on demand, reports storage, and reveals a file without changing it", async () => {
   const H = kept({}, { "scratch review": SCRATCH_REPORT });
   const m = await mount("hws-panel", {});
+  await m.click("workspace-details");
   assert.equal(args(H).some(a => a[0] === "scratch"), false);
   await m.click("scratch-review");
   assert.deepEqual(args(H).at(-1), ["scratch", "review", "--workspace", KEPT.id, "--json"]);
@@ -1304,6 +1329,7 @@ test("scratch review runs on demand, reports storage, and reveals a file without
 test("scratch review rejects a mismatched report, can retry and clears on space change", async () => {
   const H = kept({}, { "scratch review": { ...SCRATCH_REPORT, workspace: "another" } });
   const m = await mount("hws-panel", {});
+  await m.click("workspace-details");
   await m.click("scratch-review");
   assert.match(m.text(), /Could not verify/);
   assert.doesNotMatch(m.text(), /copy.pdf/);
@@ -1321,6 +1347,7 @@ test("scratch review rejects a mismatched report, can retry and clears on space 
 test("incomplete scratch results and unsafe paths never expose a reveal action", async () => {
   const H = kept({}, { "scratch review": { ...SCRATCH_REPORT, groups: {} } });
   const m = await mount("hws-panel", {});
+  await m.click("workspace-details");
   await m.click("scratch-review");
   assert.match(m.text(), /Could not verify/);
   for (const path of ["../escape", "a/../escape", "/outside", ""]) {
@@ -1346,6 +1373,7 @@ test("missing scratch is created only on request, then opens through the desktop
     "place scratch": () => { missingDirs.clear(); return { path: scratch }; },
   });
   const m = await mount("hws-panel", {});
+  await m.click("workspace-details");
   assert.equal(panelText(panelById(m, "open-scratch")), "Create & open");
   assert.equal(args(H).some(a => a[0] === "place"), false);
   await m.click("open-scratch");
@@ -1358,6 +1386,7 @@ test("scratch respects external writers, failed lookups and space changes", asyn
   const status = { ...STATUS, writers: { scratch: "other" } };
   const H = kept({ missingDirs: new Set([STATUS.places.scratch]) }, { "tidy status": status });
   const m = await mount("hws-panel", {});
+  await m.click("workspace-details");
   assert.equal(m.has("open-scratch"), false);
   H.missingDirs.clear();
   await m.fireTimer(20000);
@@ -1371,6 +1400,8 @@ test("scratch respects external writers, failed lookups and space changes", asyn
   H.focused.space = "other";
   assert.equal(m.has("open-scratch"), false);
   await m.settle();
+  assert.equal(m.has("header-scratch"), false);
+  await m.click("workspace-details");
   assert.match(m.text(), /Scratch folder unavailable/);
   assert.equal(m.has("open-scratch"), false);
 });
@@ -1378,6 +1409,7 @@ test("scratch respects external writers, failed lookups and space changes", asyn
 test("failed scratch creation reports the error without opening anything", async () => {
   const H = kept({ missingDirs: new Set([STATUS.places.scratch]) }, { "place scratch": { fail: "Permission denied" } });
   const m = await mount("hws-panel", {});
+  await m.click("workspace-details");
   await m.click("open-scratch");
   assert.match(m.text(), /Permission denied/);
   assert.equal(H.calls.some(c => c.command === "open"), false);
@@ -1388,8 +1420,13 @@ test("the header groups what the workspace is apart from how its context stands"
   const m = await mount("hws-panel", {});
   const identity = panelText(panelById(m, "header-identity"));
   const state = panelText(panelById(m, "header-state"));
-  assert.match(identity, /^checkout demo \| deciding \| ··· \| Project \| ~\/Projects\/checkout \| Scratch folder/);
-  assert.match(identity, /Ship the demo \| Instructions… \| Search…$/);
+  assert.equal(identity, "checkout demo | deciding | ···");
+  assert.match(state, /Search….*Local preview.*Catch me up….*Tasks.*Details.*Folders…/);
+  assert.equal(m.has("header-scratch"), false);
+  await m.click("workspace-details");
+  assert.match(m.text(), /Project.*Scratch folder.*Ship the demo.*Instructions…/);
+  await m.click("workspace-details");
+  assert.equal(m.has("header-scratch"), false);
   assert.match(state, /Tidy.*Open note.*Tasks/);
   assert.doesNotMatch(state, /Instructions|deciding/);
 });
@@ -1398,6 +1435,7 @@ test("the stage control is a small button, and Tidy is the header's one filled b
   kept({}, { list: [{ ...KEPT, stage: null }] });
   const m = await mount("hws-panel", {});
   assert.match(panelText(panelById(m, "stage")), /^Set stage$/);
+  await m.click("workspace-details");
   for (const id of ["stage", "workspace-menu", "edit-instructions", "open-current"]) assert.equal(panelById(m, id).bg, undefined, id);
   assert.equal(panelById(m, "tidy").bg, "color:solid");
 });
@@ -1417,10 +1455,10 @@ test("section titles are dim labels, apart from the note's own headings", async 
   assert.equal(panelLabel(m, "Now").text_color, "color:foreground");
 });
 
-test("a plain space fills Add this space only when it has one candidate", async () => {
+test("a plain space keeps adding the space secondary even for one candidate", async () => {
   setup({ hws: { list: [], "space match": MATCH(1) } });
   const one = await mount("hws-panel", {});
-  assert.equal(panelById(one, "join-w0").bg, "color:solid");
+  assert.equal(panelById(one, "join-w0").bg, "color:raised");
   assert.equal(panelById(one, "new-workspace").bg, "color:raised");
   assert.equal(panelText(panelById(one, "outside-title")), "Not in a workspace");
   setup({ hws: { list: [], "space match": MATCH(2) } });
@@ -1496,7 +1534,9 @@ test("a workspace with no Board offers Add tasks, which then shows Tasks", async
   const H = kept({}, { list: [{ ...KEPT, board: undefined }], "board add": { workspace: "spc1", space: "spb", tab: "tbb" } });
   const m = await mount("hws-panel", {});
   assert.equal(args(H).some((a) => a[0] === "todo"), false);
-  assert.match(m.text(), /No task list yet \| Add tasks/);
+  assert.doesNotMatch(m.text(), /Add tasks|No task list/);
+  await m.click("workspace-details");
+  assert.match(m.text(), /Add tasks/);
   await m.click("add-tasks");
   assert.deepEqual(args(H).find((a) => a[0] === "board"), ["board", "add", "--workspace", "spc1", "--json"]);
   assert.deepEqual(H.runs.slice(-2), [{ name: "space.select", args: { id: "spb" } }, { name: "tab.select", args: { id: "tbb" } }]);
@@ -1508,6 +1548,7 @@ test("a workspace with no Board offers Add tasks, which then shows Tasks", async
 test("a failed Add tasks shows the problem and moves nothing", async () => {
   const H = kept({}, { list: [{ ...KEPT, board: undefined }], "board add": { fail: "folder is read-only" } });
   const m = await mount("hws-panel", {});
+  await m.click("workspace-details");
   await m.click("add-tasks");
   assert.match(m.text(), /folder is read-only/);
   assert.equal(H.runs.some((r) => r.name === "tab.select"), false);
@@ -1884,6 +1925,139 @@ test("keys.example.json avoids the chords Herdr binds", () => {
 // Sidebar section
 
 const SIDEBAR_LAYOUT = { id: "root", children: [{ id: "sidebar", size: { px: 268 }, children: [{ id: "workspaces", size: { px: 69 } }] }] };
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+// Run both sidebar blocks against the same shared state, with git already
+// cached so a new space can paint before the CLI returns.
+async function sidebarPair(list) {
+  const sharedValues = {};
+  const H = setup({
+    sharedValues, sharedSets: { push: ({ key, value }) => { sharedValues[key] = value; } },
+    spaces: [{ id: "spc1", name: "Checkout", folder: "/w", tabs: [] }],
+    hws: { list, parent: { folder: "/w" } },
+  });
+  const panel = await mount("hws-panel", { view: "sidebar" });
+  const other = await mount("hws-spaces");
+  other.view.git[JSON.stringify([null, "/w"])] = null;
+  return { H, panel, other };
+}
+
+test("Create shows the first space only under its workspace, even across an early list and slow archive lookup", async () => {
+  const { H, panel, other } = await sidebarPair([]);
+  const form = await mount("hws-new", { overlay: "ov1", step: "workspace" });
+  form.view.inputs.name.type("Checkout", form.cx);
+  const created = { ...APP, name: "Checkout", id: "spc2", spaces: ["spc2"] };
+  const creating = deferred();
+  const archived = deferred();
+  const exec = H.exec;
+  H.exec = async (bin, args) => {
+    if (args[0] === "new") await creating.promise;
+    if (args.includes("--archived")) await archived.promise;
+    return exec(bin, args);
+  };
+  await form.click("create");
+  H.spaces.push({ id: "spc2", name: "Checkout", folder: "/w", tabs: [], active: true });
+  H.spaces.push({ id: "spc3", name: "Unrelated", folder: "/w", tabs: [] });
+  assert.equal(other.has("space-spc1"), true, "same name and folder, existing row");
+  assert.equal(other.has("space-spc3"), true, "unrelated new row");
+  assert.equal(other.has("space-spc2"), false, "before the manifest exists");
+  await panel.fireTimer(60000);
+  H.hws["new workspace"] = created;
+  H.hws.list = [created];
+  creating.resolve();
+  await settle();
+  assert.deepEqual(H.closed, ["ov1"]);
+  assert.equal(other.has("space-spc2"), false, "after the dialog closes");
+  panel.render();
+  await settle();
+  assert.equal(panel.has("sidebar-space-spc2"), true);
+  assert.equal(H.windowTitle, "Checkout");
+  assert.deepEqual(H.sharedValues["hws.workspace.opening"], []);
+  assert.equal(other.has("space-spc2"), false);
+  assert.deepEqual(other.view.scroll.scrolledTo, []);
+  archived.resolve();
+  await settle();
+  assert.equal(panel.has("sidebar-space-spc2"), true);
+  assert.equal(other.has("space-spc2"), false);
+});
+
+test("adopting the first workspace keeps its existing row visible until the sidebar takes it", async () => {
+  const { H, panel, other } = await sidebarPair([]);
+  const form = await mount("hws-new", { overlay: "ov1", step: "workspace", space: H.spaces[0] });
+  H.hws["new workspace"] = APP;
+  H.hws.list = [APP];
+  await form.click("create");
+  assert.equal(other.has("space-spc1"), true);
+  panel.render();
+  await settle();
+  assert.equal(panel.has("sidebar-space-spc1"), true);
+  assert.equal(other.has("space-spc1"), false);
+});
+
+test("rapid Add space replies stay under the workspace when the older list finishes last", async () => {
+  const { H, panel, other } = await sidebarPair([APP]);
+  const late = deferred();
+  const exec = H.exec;
+  let first = true;
+  H.exec = async (bin, args) => {
+    const result = await exec(bin, args);
+    if (args[0] === "list" && first) {
+      first = false;
+      await late.promise;
+    }
+    return result;
+  };
+  for (const id of ["spc2", "spc3"]) {
+    const add = await mount("hws-panel", { overlay: id, view: "add-space", workspace: APP.id, spaces: APP.spaces });
+    H.hws["space add"] = { workspace: APP.id, space: id };
+    await add.click("add-space-yes");
+    H.spaces.push({ id, name: id, folder: "/w", tabs: [] });
+    H.hws.list = [{ ...APP, spaces: H.spaces.map((s) => s.id) }];
+    assert.equal(other.has(`space-${id}`), false);
+    panel.render();
+    await settle();
+  }
+  assert.equal(panel.has("sidebar-space-spc3"), true);
+  late.resolve();
+  await settle();
+  assert.deepEqual(H.sharedValues["hws.workspace.spaces"], ["spc1", "spc2", "spc3"]);
+  assert.equal(panel.has("sidebar-space-spc2"), true);
+  assert.equal(panel.has("sidebar-space-spc3"), true);
+  assert.equal(other.has("space-spc3"), false);
+});
+
+test("an abandoned launch expires without flashing Loading or hiding remote rows", async (t) => {
+  const { H, panel, other } = await sidebarPair([APP]);
+  H.sharedValues["hws.workspace.opening"] = [{ before: ["spc1"], until: Date.now() + 10000 }];
+  H.spaces.push({ id: "spc2", name: "Scratch", folder: "/new", tabs: [] });
+  assert.equal(other.has("machine-loading-local"), false);
+  other.view.git[JSON.stringify([null, "/new"])] = null;
+  H.spaces.push({ id: "spc3", name: "Remote", machine: "box", folder: "/new", tabs: [] });
+  other.view.git[JSON.stringify(["box", "/new"])] = null;
+  assert.equal(other.has("space-spc3"), true);
+  assert.equal(other.has("space-spc2"), false);
+  const later = Date.now() + 11000;
+  t.mock.method(Date, "now", () => later);
+  await panel.fireTimer(1000);
+  assert.deepEqual(H.sharedValues["hws.workspace.opening"], []);
+  assert.equal(other.has("space-spc2"), true);
+});
+
+test("a failed workspace leaves a newly opened local space accessible and keeps the form open", async () => {
+  const { H, other } = await sidebarPair([APP]);
+  const form = await mount("hws-new", { overlay: "ov1", step: "workspace" });
+  H.hws["new workspace"] = { fail: "Could not save workspace" };
+  await form.click("create");
+  H.spaces.push({ id: "spc2", name: "Untitled workspace", folder: "/w", tabs: [] });
+  assert.match(form.text(), /Could not save workspace/);
+  assert.deepEqual(H.closed, []);
+  assert.equal(other.has("space-spc2"), true);
+});
 
 test("the sidebar watches the manifests", async () => {
   const H = setup({ hws: { list: [{ ...THROWAWAY, board: { space: "spb", tab: "tbb" }, dir: "/state/workspaces/spc1" }] }, sharedSets: [], sharedValues: {} });
@@ -2806,7 +2980,7 @@ test("the artifact menu changes the status and stops tracking", async () => {
   assert.deepEqual(args(H).at(-1), ["artifact", "untrack", "brief", "--json"]);
 
   const link = await mount("hws-panel", menuFor({ id: "doc", type: "link", path: "https://claude.ai/artifact/x" }), H);
-  assert.match(link.text(), /Open in browser \| Copy link \| Mark superseded \| Stop tracking/);
+  assert.match(link.text(), /Open in browser \| Open in Herdr Browser \| Copy link \| Mark superseded \| Stop tracking/);
   const board = await mount("hws-panel", menuFor(BOARD_ARTIFACT), H);
   assert.match(board.text(), /Mark superseded \| Move to Trash/);
 });

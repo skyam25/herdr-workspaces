@@ -4,7 +4,7 @@
 // script on the agent's machine (null: here).
 // Shared core: the source is core/chat-reader.js.
 
-import { FIND, LOG, Conversation, records, resultText } from "./chat-log.js";
+import { FIND, findArgs, LOG, Conversation, records, resultText } from "./chat-log.js";
 import { BgJobs } from "./bg-jobs.js";
 
 export const PAGE = 200;
@@ -54,7 +54,7 @@ export class ChatReader {
     const pid = t?.foreground?.pid;
     if (!kind || !pid) { const was = this.state; if (was !== "none") { this.reset(); this.state = "none"; } return was !== "none"; }
     if (this.path && this.kind === kind && this.pid === pid) return false;
-    const f = await this.io.sh(FIND, ["chat", kind, String(pid)], this.machine);
+    const f = await this.io.sh(FIND, findArgs(kind, pid, t), this.machine);
     const path = String(f.stdout ?? "").trim().split("\n").pop() ?? "";
     if (path === "pending" || !path) {
       const was = this.state;

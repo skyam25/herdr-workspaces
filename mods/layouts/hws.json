@@ -6,7 +6,8 @@
   },
   "type": "row",
   "link_handlers": [
-    "hws-view"
+    "hws-view",
+    "hws-links"
   ],
   "titlebar": "none",
   "traffic_lights": [

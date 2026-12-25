@@ -128,20 +128,12 @@ function freshnessRow({ t, host, workspace, target }) {
     .items_center()
     .when(Boolean(level), (el) => el.child(freshnessDot(t, level)))
     .child(div().id("freshness").flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted).tooltip(sentence).child(sentence))
-    .child(filledButton(t, "tidy", live ? "Tidy again" : "Tidy", (_e, cx) => host.startTidy(workspace, cx), !host.busy))
-    .child(smallButton(t, "open-current", "Open note", (_e, cx) => host.openCurrent(target, cx), Boolean(context?.currentPath && context.current) && !host.busy));
+    .child(filledButton(t, "tidy", live ? "Tidy again" : "Tidy", (_e, cx) => host.startTidy(workspace, cx), !host.busy).tooltip("Review updates to the current note with Claude Code"))
+    .when(Boolean(context?.currentPath && context.current), el => el.child(smallButton(t, "open-current", "Open note", (_e, cx) => host.openCurrent(target, cx), !host.busy)));
 }
 
-// Open cards by column, loaded beside the context. A workspace with no Board offers one.
+// A Board only takes up a header row once it exists.
 function tasksRow({ t, host, workspace }) {
-  if (!workspace.board) {
-    return h_flex()
-      .h(22)
-      .gap(6)
-      .items_center()
-      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child("No task list yet"))
-      .child(smallButton(t, "add-tasks", host.busy === "add-tasks" ? "Adding…" : "Add tasks", (_e, cx) => host.addTasks(workspace, cx), !host.busy));
-  }
   const tasks = host.tasks?.workspaceId === workspace.id ? host.tasks : null;
   const counts = !tasks ? "Checking…" : tasks.counts ? tasksLine(tasks.counts) : "";
   return h_flex()
@@ -199,35 +191,36 @@ export function headerSection(view) {
   const { t, host, workspace } = view;
   const isThrowaway = workspace.kind === "throwaway";
   const firstLine = workspace.instructions ? workspace.instructions.split("\n")[0] : "";
-  const identity = v_flex()
-    .id("header-identity")
-    .gap(3)
-    .child(
-      h_flex()
-        .gap(6)
-        .items_center()
-        .child(div().flex_1().min_w(0).truncate().font_semibold().child(workspace.name))
-        .child(isThrowaway ? div().flex_none().text_size(11).text_color(t.dim).child("Throwaway") : smallButton(t, "stage", workspace.stage || "Set stage", () => openStageMenu(workspace)))
-        .child(smallButton(t, "workspace-menu", "···", () => workspaceMenu(workspace)).tooltip(isThrowaway ? "Rename or close" : "Rename or archive")),
-    )
-    .when(!isThrowaway, (el) => el.children(folderLines(t, workspace)))
-    .child(scratchRow(t, host, workspace))
-    .child(
-      h_flex()
-        .gap(6)
-        .items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(firstLine))
-        .child(smallButton(t, "edit-instructions", firstLine ? "Instructions…" : "Add instructions…", () => host.openInstructions(workspace)))
-        .child(smallButton(t, "workspace-search", "Search…", () => host.searchWorkspace(workspace)).tooltip("Search workspace")),
-    );
-  return v_flex()
-    .flex_none()
-    .px(14)
-    .py(10)
-    .border_b(1)
-    .border_color(t.border)
-    .child(identity)
-    .when(!isThrowaway, (el) => el.child(v_flex().id("header-state").mt(6).gap(2).child(freshnessRow(view)).child(tasksRow(view))));
+  const expanded = host.expandedLists.has("workspace-details");
+  const search = () => smallButton(t, "workspace-search", "Search…", () => host.searchWorkspace(workspace)).tooltip("Search workspace");
+  const instructions = () => h_flex().gap(6).items_center()
+    .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(firstLine))
+    .child(smallButton(t, "edit-instructions", firstLine ? "Instructions…" : "Add instructions…", () => host.openInstructions(workspace)))
+    .when(isThrowaway, el => el.child(search()))
+    .when(!isThrowaway && !workspace.board, el => el.child(smallButton(t, "add-tasks",
+      host.busy === "add-tasks" ? "Adding…" : "Add tasks", (_e, cx) => host.addTasks(workspace, cx), !host.busy)));
+  const identity = v_flex().id("header-identity").gap(3).child(
+    h_flex().gap(6).items_center()
+      .child(div().flex_1().min_w(0).truncate().font_semibold().child(workspace.name))
+      .child(isThrowaway ? div().flex_none().text_size(11).text_color(t.dim).child("Throwaway") : smallButton(t, "stage", workspace.stage || "Set stage", () => openStageMenu(workspace)))
+      .child(smallButton(t, "workspace-menu", "···", () => workspaceMenu(workspace)).tooltip(isThrowaway ? "Rename or close" : "Rename or archive")),
+  );
+  const header = v_flex().flex_none().px(14).py(10).border_b(1).border_color(t.border).child(identity);
+  if (isThrowaway) return header.child(scratchRow(t, host, workspace)).child(instructions());
+  const state = v_flex().id("header-state").mt(6).gap(3)
+    .child(freshnessRow(view))
+    .child(h_flex().h(22).gap(6).items_center()
+      .child(search())
+      .child(smallButton(t, "brief", "Local preview", (_e, cx) => host.previewEvidence(workspace, cx)).tooltip("Read workspace evidence without starting an agent"))
+      .child(smallButton(t, "catch-up", "Catch me up…", () => host.projectDialog("catch-up", workspace)).tooltip("Choose an agent for a briefing or review")))
+    .when(Boolean(workspace.board), el => el.child(tasksRow(view)))
+    .child(h_flex().gap(6).items_center()
+      .child(disclosure(t, "workspace-details", "Details", expanded, (_e, cx) => toggle(host.expandedLists, "workspace-details", cx))
+        .flex_none().tooltip("Project paths, scratch folder, instructions and task setup"))
+      .child(expanded ? div().flex_1() : pathText(t, workspace.folder).id("project-path").text_size(11).tooltip(workspace.folder))
+      .child(smallButton(t, "connections", "Folders…", () => host.projectDialog("connections", workspace)).tooltip("Connected files, Codex history and startup sharing")));
+  if (expanded) state.children(folderLines(t, workspace)).child(scratchRow(t, host, workspace)).child(instructions());
+  return header.child(state);
 }
 
 // Current
@@ -319,7 +312,7 @@ export function sinceSection({ t, host, workspace, now }) {
   const rows = backlog(status);
   const shown = host.showAllBacklog ? rows : rows.slice(0, BACKLOG_ROWS);
   const live = livePass(status);
-  if (status && !live && !rows.length && !Object.values(status.behind).some(Boolean)) return null;
+  if (status && !status.warnings?.length && !live && !rows.length && !Object.values(status.behind).some(Boolean)) return null;
   const section = v_flex().flex_none().gap(1).child(sectionHeading(t, host, "since", "Not in the note yet"));
   if (host.folded.has("since")) return section;
   return section
@@ -328,6 +321,7 @@ export function sinceSection({ t, host, workspace, now }) {
     .when(Boolean(status), (el) =>
       el
         .child(div().px(8).pb(2).text_size(11.5).text_color(t.muted).child(countsLine(status.behind)))
+        .children((status.warnings ?? []).slice(0, 2).map(text => dimLine(t, text)))
         .when(Boolean(live), (inner) =>
           inner.child(
             h_flex()
@@ -600,7 +594,7 @@ export function readerView({ t, host }) {
         .border_color(t.border)
         .child(smallButton(t, "reader-back", "Back", (_e, cx) => host.closeReader(cx)))
         .child(div().flex_1().min_w(0).truncate().font_semibold().child(title))
-        .child(smallButton(t, "reader-reveal", revealLabel(), (_e, cx) => host.reveal(reveal, cx))),
+        .when(Boolean(reveal), el => el.child(smallButton(t, "reader-reveal", revealLabel(), (_e, cx) => host.reveal(reveal, cx)))),
     )
     .child(
       v_flex()

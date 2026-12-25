@@ -175,6 +175,11 @@ const VARIANTS = [
   { mod: "hws-new", name: "find-empty", props: { step: "find" } },
   { mod: "hws-new", name: "find-results", props: { step: "find" }, patch: (s) => s.replace("this.results = null;", `this.results = [{ id: "sp1", name: "throwaway-1c26", closedAt: 1, sessions: [{ title: "Fix login" }], artifacts: [{}] }, { id: "sp2", name: "plain", closedAt: 2, sessions: [], artifacts: [] }];`).replace("this.search(cx);\n      focusField", "focusField") },
   { mod: "hws-new", name: "menu-problem", props: { overlay: "o" }, patch: (s) => s.replace("this.problem = null;", 'this.problem = "hws failed";') },
+  ...["connections", "catch-up", "catch-up-settings"].map(name => {
+    const view = name === "connections" ? name : "catch-up";
+    const props = { view, name: "Research", folder: "/project", files: ["/project"], history: ["/analysis"], overlay: "o" };
+    return { mod: "hws-panel", name, props, patch: s => name === "catch-up-settings" ? s.replace("initProject(this, cx, p);", "initProject(this, cx, p); this.customize = true;") : s, files: { "project.js": { header: `const __props = () => (${JSON.stringify(props)});\n`, patch: s => s.replaceAll("props()", "__props()") } } };
+  }),
   { mod: "hws-panel", name: "toggle", props: { overlay: "o" }, patch: (s) => s.replace("cx.spawn(async () => this.toggle());", "") },
   { mod: "hws-panel", name: "decide", props: { view: "decide", name: "scratch", artifacts: MANIFEST.artifacts } },
   { mod: "hws-panel", name: "decide-scratch", props: { view: "decide", name: "scratch", artifacts: [], scratch: "/Users/me/.local/state/hws/workspaces/spc1/scratch" } },
@@ -201,9 +206,9 @@ const VARIANTS = [
     ...["d", "e", "f", "g", "h"].map((x, i) => ({ session: `${x}4444444`, status: "ended", title: `Worker ${i + 1}`, activeAt: 1_793_900_000_000 - i, folder: "/w", alsoIn: [], role: null })),
   ] })};`) },
   { mod: "hws-panel", name: "panel-kept-agents-all", props: {}, header: LIVE_HEADER, patch: keptPanel(CONTEXT, `this.showAllAgents = true; this.agentLog = ${JSON.stringify({ workspaceId: "spc1", agents: ["d", "e", "f", "g", "h", "i"].map((x) => ({ session: `${x}5555555`, status: "ended", title: "Ended", activeAt: 1, folder: "/w", alsoIn: [], role: null })) })};`) },
-  { mod: "hws-panel", name: "panel-kept-no-board", props: {}, header: LIVE_HEADER, patch: (s) => keptPanel(CONTEXT)(s).replace('"board":{"space":"spb","tab":"tbb"}', '"board":null,"stage":null,"home":"/w/docs/a/folder/deep/enough/to/truncate/in/the/middle"') },
+  { mod: "hws-panel", name: "panel-kept-no-board", props: {}, header: LIVE_HEADER, patch: (s) => keptPanel(CONTEXT, 'this.expandedLists.add("workspace-details");')(s).replace('"board":{"space":"spb","tab":"tbb"}', '"board":null,"stage":null,"home":"/w/docs/a/folder/deep/enough/to/truncate/in/the/middle"') },
   { mod: "hws-panel", name: "panel-kept-unwritten", props: {}, header: LIVE_HEADER, patch: keptPanel({ ...CONTEXT, status: { ...STATUS, tidiedAt: null, line: "No current note yet" }, line: "No current note yet", current: null }, 'this.tasks = { workspaceId: "spc1", counts: null };') },
-  { mod: "hws-panel", name: "panel-kept-open", props: {}, header: LIVE_HEADER, patch: keptPanel(CONTEXT, "this.expandedLists.add('superseded-notes'); this.showAllBacklog = true; this.showPlaces = true;"), files: { "sections.js": { header: "", patch: (s) => s.replace("const isDirty = typed !== host.placeSaved[row.role];", "const isDirty = true;") } } },
+  { mod: "hws-panel", name: "panel-kept-open", props: {}, header: LIVE_HEADER, patch: keptPanel(CONTEXT, "this.expandedLists.add('workspace-details'); this.expandedLists.add('superseded-notes'); this.showAllBacklog = true; this.showPlaces = true;"), files: { "sections.js": { header: "", patch: (s) => s.replace("const isDirty = typed !== host.placeSaved[row.role];", "const isDirty = true;") } } },
   { mod: "hws-panel", name: "panel-kept-clear", props: {}, header: LIVE_HEADER, patch: keptPanel(CONTEXT, "this.showPlaces = true;"), files: { "sections.js": { header: "", patch: (s) => s.replace("const typed = host.values[key].trim();", 'const typed = "";').replace("const isDirty = typed !== host.placeSaved[row.role];", "const isDirty = true;") } } },
   { mod: "hws-panel", name: "panel-kept-create", props: {}, header: LIVE_HEADER, patch: keptPanel({ ...CONTEXT, scratchExists: false }, 'this.folded.add("notes"); this.folded.add("current");') },
   { mod: "hws-panel", name: "panel-scratch-review", props: {}, header: LIVE_HEADER, patch: keptPanel(CONTEXT, `this.reading = { review: { workspaceId: "spc1", expanded: new Set(["review"]), limits: {}, report: {
@@ -268,6 +273,8 @@ const VARIANTS = [
   { mod: "hws-agents", name: "agents-rail", props: {}, header: FLIP_HEADER, patch: (s) => flipWorld(s).replace("const narrow = () =>", "const narrow = () => true || ") },
   { mod: "hws-spaces", name: "spaces-hidden", props: {}, header: FLIP_HEADER, patch: (s) => s.replaceAll("spaces()", '[...__spaces(), { id: "spc2", name: "hidden", active: false, machine: null, tabs: [] }, { id: "spc3", name: "other", active: false, machine: null, tabs: [] }]').replace("shared(WORKSPACE_SPACES)", '["spc2"]') },
   { mod: "hws-spaces", name: "spaces-all-hidden-rail", props: {}, header: FLIP_HEADER, patch: (s) => s.replaceAll("spaces()", "__spaces()").replace("shared(WORKSPACE_SPACES)", '["spc1"]').replace("const narrow = () =>", "const narrow = () => true || ") },
+  { mod: "hws-links", name: "mounted-file-links", props: { machine: "dev", text: "[Listen](/home/dev/demo/index.html) and [report](https://example.org)" },
+    patch: s => s.replace("this.index = 0;", 'this.index = 0; this.map = { remote: "/home/dev", local: "/Volumes/dev" };') },
   { mod: "hws-view", name: "view-empty", props: { tab: "tb1" } },
   { mod: "hws-view", name: "view-image", props: { tab: "tb1", files: ["/w/korean-white-camera.jpg", "/w/second.png"], active: "/w/korean-white-camera.jpg" }, patch: (s) => s.replace("if (checking()) return;", 'this.content.set("/w/korean-white-camera.jpg", { kind: "image", rel: "mods/hws-view/copy.svg", w: 1892, h: 1182, bytes: 420000 }); this.showPath = true; if (checking()) return;') },
   { mod: "hws-view", name: "view-code", props: { tab: "tb1", files: ["/a/demo.js", "/b/demo.js"], line: 2 }, patch: (s) => s.replace("if (checking()) return;", 'this.content.set("/b/demo.js", { kind: "text", text: "let a = 1;\\nlet b = 2;", lines: 2 }); this.syncEditor(); if (checking()) return;') },
@@ -283,7 +290,7 @@ for (const v of VARIANTS) {
   const dir = `${forced}/${v.name}`;
   mkdirSync(dir, { recursive: true });
   cpSync(`${root}${v.mod}/mod.json`, `${dir}/mod.json`);
-  for (const file of ["hws.js", "reorder.js", "dock.js", "navigation.js", "picker.js", "search.js", "clipboard.js", "sidebar.js", "rowmenu.js", "spacemenu.js", "unread.js", "unfiled.js", "artifactmenu.js", "context.js", "sections.js", "cites.js", "flipped.js", "tabtitle.js", "board.js", "data.js", "open.js", "todo.js", "visible.js", "files.js", "link.js"]) {
+  for (const file of ["hws.js", "reorder.js", "dock.js", "navigation.js", "picker.js", "project.js", "search.js", "clipboard.js", "sidebar.js", "rowmenu.js", "spacemenu.js", "unread.js", "unfiled.js", "artifactmenu.js", "context.js", "sections.js", "cites.js", "flipped.js", "tabtitle.js", "board.js", "data.js", "open.js", "todo.js", "visible.js", "files.js", "link.js", "targets.js", "destinations.js"]) {
     if (existsSync(`${root}${v.mod}/${file}`)) cpSync(`${root}${v.mod}/${file}`, `${dir}/${file}`);
   }
   let source = readFileSync(`${root}${v.mod}/main.js`, "utf8").replaceAll("props()", "__props()");

@@ -98,6 +98,22 @@ export function workspaceSpaces() {
 
 export const isHidden = (w, ids) => !w.machine && ids.has(w.id);
 
+// While the launcher waits for the new id, leave existing rows alone.
+// Once hws returns, hold just the returned ids until Workspaces lists them.
+function workspaceFilter() {
+  const ids = workspaceSpaces();
+  const requests = shared("hws.workspace.opening");
+  const pending = Array.isArray(requests) ? requests.filter((r) => r?.until > Date.now()) : [];
+  return (w) => {
+    if (w.machine) return false;
+    if (ids.has(w.id)) return true;
+    return pending.some((r) => {
+      if (Array.isArray(r.ids)) return r.ids.includes(w.id);
+      return Array.isArray(r.before) && !r.before.includes(w.id) && (!r.name || r.name === w.name);
+    });
+  };
+}
+
 // Drops hidden rows. A worktree whose checkout row is hidden stands alone, and the
 // last worktree shown in each group takes the closing branch.
 export function visible(rows, hidden) {
@@ -350,7 +366,7 @@ export default class Spaces extends View {
   }
 
   // Spaces in order, each worktree space moved under its main checkout's.
-  ordered() {
+  ordered(hidden = workspaceFilter()) {
     const sp = spaces(), ps = panes();
     const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
@@ -386,13 +402,13 @@ export default class Spaces extends View {
       }
       this.ordering.machines = [...moved];
     }
-    const ids = workspaceSpaces();
-    return visible(out, (w) => !this.shown.has(w.id) || isHidden(w, ids));
+    return visible(out, (w) => !this.shown.has(w.id) || hidden(w));
   }
 
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed) {
-    const rows = this.ordered();
+    const hidden = workspaceFilter();
+    const rows = this.ordered(hidden);
     const draw = (r) => (collapsed ? this.compact(r, t) : this.row(r, t));
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
@@ -402,7 +418,7 @@ export default class Spaces extends View {
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
-        || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
+        || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id) && !hidden(s));
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     if (!remote.length) {

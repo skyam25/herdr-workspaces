@@ -1,4 +1,4 @@
-// A pane header with a Chat | Terminal switch for Claude Code and Codex panes.
+// A pane header with a Chat | Terminal switch for supported agents.
 // Chat splits hws-chat beside the agent's pane, trades places with it, then parks the terminal, so the chat takes its spot.
 // Terminal reverses the swap. Each swap's last step removes this header's pane, so it runs last.
 // The core label herdr.chat=<chat pane> records which chat shows which agent.
@@ -75,7 +75,8 @@ async function resumeBoard(board) {
   refreshBoards();
 }
 
-const chatty = (p) => Boolean(p?.terminal) && (["claude-code", "codex"].includes(p.app) || ["claude", "codex"].includes(p.program?.key));
+const chatApps = new Set(["claude-code", "claude", "codex", "antigravity", "antigravity-cli", "agy", "pi", "pi-coding-agent", "opencode", "opencode-cli"]);
+const chatty = (p) => Boolean(p?.terminal) && (chatApps.has(p.app) || chatApps.has(p.program?.key));
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -345,6 +346,15 @@ export default class Pane extends View {
         .child(div().flex_none().whitespace_nowrap().text_color(t.foreground).child(`End ${prog}?`))
         .child(uiButton(`ph-end-no-${pane}`, "Cancel", { kind: "plain", onClick: () => { this.ending = false; } }))
         .child(uiButton(`ph-end-${pane}`, "End agent", { kind: "primary", onClick: () => this.endChat(pane) })))
+      .when(this.hovered && Boolean(self.terminal), (el) => el.child(
+        div().id(`ph-links-${pane}`).flex_none().px(6).py(3).rounded(5).text_size(12).text_color(t.muted)
+          .cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground)).child("Links")
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            const machine = self.terminal.includes("/") ? self.terminal.split("/")[0] : null;
+            openOverlay({ mod: "hws-links", kind: "popup", width: 496, height: 300,
+              props: { terminal: self.terminal, machine, cwd: self.cwd } });
+          })))
       .when(this.hovered && !confirming, (el) => el
         .child(this.button(t, `ph-r-${pane}`, "split-right", () => run("pane.split", { direction: "right", pane })))
         .child(this.button(t, `ph-d-${pane}`, "split-down", () => run("pane.split", { direction: "down", pane })))

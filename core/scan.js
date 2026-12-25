@@ -9,6 +9,7 @@ import { workspaceAgents } from './agents.js';
 import { isTrackedWork, isUntracked, realOf } from './artifacts.js';
 import { outputsFileOf, readOutputs, safeId } from './output-files.js';
 import { allPlaces, homeOf, isForeign, isKept, placeOf } from './places.js';
+import { sourceReport } from './sources.js';
 
 const MAX_DEPTH = 4;
 const MAX_ENTRIES = 5000;
@@ -83,10 +84,11 @@ function decoded(text) {
   }
 }
 
-function localTarget(href, doc) {
+function localTarget(href, doc, allowed) {
   const path = decoded(href.replace(/[?#].*$/, ''));
   if (!path || HAS_SCHEME.test(href)) return null;
   const target = resolve(dirname(doc), path);
+  if (allowed && !allowed.has(target)) return null;
   try {
     return statSync(target).isFile() ? target : null;
   } catch {
@@ -103,7 +105,7 @@ function documentsToRead(files) {
   return [...docs.filter((path) => FIRST.test(basename(path))), ...docs.filter((path) => !FIRST.test(basename(path)))].slice(0, MAX_TEXTS);
 }
 
-function linkedFrom(docs, home) {
+function linkedFrom(docs, home, allowed) {
   const files = new Map();
   const web = new Map();
   for (const doc of docs) {
@@ -119,7 +121,7 @@ function linkedFrom(docs, home) {
         if (!web.has(href)) web.set(href, { kind: 'link', url: href, title: title || null, foundIn });
         continue;
       }
-      const target = localTarget(href, doc);
+      const target = localTarget(href, doc, allowed);
       if (target && target !== doc && !SIDE_FILE.test(target) && (OUTPUT.test(target) || READS_LINKS.test(target)) && !files.has(target)) files.set(target, { title: title || null, foundIn });
     }
   }
@@ -127,7 +129,8 @@ function linkedFrom(docs, home) {
 }
 
 function trackedOf(manifest) {
-  return manifest.artifacts.filter(isTrackedWork).map(({ id, type, title, path, status }) => ({ id, type, title: title ?? null, path, status: status ?? 'current' }));
+  return manifest.artifacts.filter(isTrackedWork).map(({ id, type, title, path, status, shared, scope }) =>
+    ({ id, type, title: title ?? null, path, status: status ?? 'current', ...(shared ? { shared, scope } : {}) }));
 }
 
 const isLooseDocument = (name) => !name.startsWith('.') && DOCUMENT.test(name) && !SIDE_FILE.test(name);
@@ -186,12 +189,14 @@ function firstOf(items, key) {
   });
 }
 
-function candidatesOf(manifest, tracked) {
+function candidatesOf(manifest, tracked, report) {
   const home = homeOf(manifest);
   const taken = new Set(tracked.map((item) => realOrSame(item.path ?? '')));
   const note = allPlaces(manifest).current;
-  const files = walk(home, skippedPlaces(manifest));
-  const { files: linked, web } = linkedFrom(documentsToRead(files), home);
+  // With file discovery enabled, use its approved roots and exclusions.
+  // The legacy home scan must not reintroduce an excluded path via a link.
+  const files = report ? report.sources.filter(s => !s.missing && !s.metadataOnly).map(s => s.path) : walk(home, skippedPlaces(manifest));
+  const { files: linked, web } = linkedFrom(documentsToRead(files), home, report && new Set(files));
   const declared = declaredOutputs(manifest);
   const owned = files.filter((path) => OUTPUT.test(path)).map((path) => ({ path, title: linked.get(path)?.title ?? null, foundIn: linked.get(path)?.foundIn ?? null, origin: 'folder' }));
   const reached = [...linked].filter(([path]) => !owned.some((item) => item.path === path)).map(([path, { title, foundIn }]) => ({ path, title, foundIn, origin: 'linked' }));
@@ -207,6 +212,19 @@ function candidatesOf(manifest, tracked) {
 export function scanWorkspace(manifest) {
   const tracked = trackedOf(manifest);
   if (!isKept(manifest)) return { tracked, candidates: [], more: 0 };
-  const found = candidatesOf(manifest, tracked);
-  return { tracked, candidates: found.slice(0, MAX_SHOWN), more: Math.max(0, found.length - MAX_SHOWN) };
+  const sources = sourceReport(manifest);
+  let found = candidatesOf(manifest, tracked, manifest.organizedFolders?.length ? sources : null);
+  if (manifest.organizedFolders?.length) {
+    // The ordinary preview is short. Reserve its first rows for changed
+    // deliverables and possible decisions, including late, unlinked minutes.
+    const claims = new Set(sources.suggestions.map(s => s.path));
+    const priority = s => Number(s.affected || claims.has(s.path));
+    const loose = sources.sources.filter(s => !s.artifactId && !s.missing)
+      .sort((a, b) => priority(b) - priority(a) || b.modifiedAt - a.modifiedAt)
+      .map(({ path, title, modifiedAt }) => ({ kind: 'file', origin: 'folder', path, title, modifiedAt }));
+    const owned = found.filter(s => s.origin === 'output' || s.origin === 'place');
+    found = firstOf([...owned, ...loose, ...found], item => item.url ?? item.path);
+  }
+  return { tracked, candidates: found.slice(0, MAX_SHOWN), more: Math.max(0, found.length - MAX_SHOWN),
+    ...(sources.sources.length || sources.warnings.length ? { sources } : {}) };
 }

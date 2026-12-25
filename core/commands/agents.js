@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 
 import { sessionOfTerminal } from '../agent-session.js';
 import { agentTranscript, findTranscript, logAgent, seedAgents, workspaceAgents } from '../agents.js';
+import { codexMetadata } from '../codex-turns.js';
 import { HwsError, UsageError } from '../errors.js';
 import { listLocalTerminals } from '../herdr.js';
 import { listManifests, updateManifest } from '../manifest.js';
@@ -40,13 +41,14 @@ function activeSessions(agents, terminals) {
   return active;
 }
 
-function describe(manifest, agent, active, members) {
-  const transcript = agentTranscript(manifest, agent);
-  const found = agent.tool !== 'codex' && existsSync(transcript);
+function describe(manifest, agent, active, members, codex) {
+  const info = agent.tool === 'codex' && codex.get(agent.session);
+  const transcript = agent.tool !== 'codex' && agentTranscript(manifest, agent);
+  const found = transcript && existsSync(transcript);
   return {
     ...agent,
-    title: found ? sessionTitle(transcript) : null,
-    activeAt: found ? modifiedAt(transcript) : null,
+    title: found ? sessionTitle(transcript) : info?.title ?? null,
+    activeAt: found ? modifiedAt(transcript) : info?.modifiedAt ?? null,
     status: active.has((agent.tool ?? 'claude') + ':' + agent.session) ? 'active' : 'ended',
     alsoIn: (members.get((agent.tool ?? 'claude') + ':' + agent.session) ?? []).filter((item) => item.id !== manifest.id),
   };
@@ -83,8 +85,9 @@ export function agentsList(flags) {
   const agents = workspaceAgents(manifest);
   const active = activeSessions(agents, manifest.terminals);
   const members = membership();
+  const codex = codexMetadata(agents);
   const described = agents
-    .map((agent) => describe(manifest, agent, active, members))
+    .map((agent) => describe(manifest, agent, active, members, codex))
     .sort((a, b) => (a.status === b.status ? (b.activeAt ?? 0) - (a.activeAt ?? 0) : a.status === 'active' ? -1 : 1));
   const data = { workspace: manifest.id, agents: described };
   if (flags.context) {

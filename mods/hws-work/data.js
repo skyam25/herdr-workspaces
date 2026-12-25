@@ -263,6 +263,7 @@ export function surfaceArgs(agent, file, type) {
 export function outputActions(ref) {
   return [
     ...(opensAsPage(ref) ? [{ id: "review", label: "Review" }] : []),
+    ...(/^https?:\/\//i.test(ref) || (!hasScheme(ref) && /\.html?$/i.test(ref)) ? [{ id: "browser", label: "Open in Herdr Browser" }] : []),
     ...(opensAsNote(ref) ? [{ id: "note", label: "Open as note" }] : []),
     { id: "copy", label: hasScheme(ref) ? "Copy link" : "Copy path" },
   ];

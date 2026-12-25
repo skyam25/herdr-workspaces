@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { appHome, exec, layout, readTextFile, run, setBadge, setShared, setWindowTitle, shared, spaces, theme, watchFolder, window } from "herdr";
-import { hws, message, openWorkspaceForm } from "./hws.js";
+import { hws, message, openWorkspaceForm, OPENING, openings } from "./hws.js";
 import { freshness } from "./context.js";
 import { freshnessDot } from "./sections.js";
 import { showBoard } from "./cites.js";
@@ -39,8 +39,8 @@ const CHILD_INSET_PX = 8 + CHEVRON_PX + 8 + (TILE_PX - 12) / 2;
 const FALLBACK_MAX_LIST_PX = 480;
 const SYSTEM_TITLEBAR_PX = 28;
 
-// hws-tabs reads the first key. The second lists every space in an open workspace.
-// The third maps each space of a workspace with a Board to its Waiting on you count.
+// The first lists every space in an open workspace. The second maps each
+// space of a workspace with a Board to its Waiting on you count.
 const WORKSPACE_SPACES = "hws.workspace.spaces";
 const TASKS_WAITING = "hws.tasks.waiting";
 
@@ -149,9 +149,13 @@ async function windowHeight() {
 }
 
 // Sorted, Board spaces included, and set only when it changes.
-function publishWorkspaceSpaces(workspaces) {
+function publishWorkspaceSpaces(workspaces, completed) {
   const ids = [...new Set(workspaces.flatMap((w) => [...w.spaces, ...(w.board ? [w.board.space] : [])]))].sort();
   if (JSON.stringify(ids) !== JSON.stringify(shared(WORKSPACE_SPACES) ?? [])) setShared(WORKSPACE_SPACES, ids);
+  if (!completed.length) return;
+  const requests = openings();
+  const pending = requests.filter((r) => !completed.includes(r.token) || !r.ids.every((id) => ids.includes(id)));
+  if (pending.length !== requests.length) setShared(OPENING, pending);
 }
 
 const sortedEntries = (map) => JSON.stringify(Object.keys(map).sort().map((key) => [key, map[key]]));
@@ -191,8 +195,9 @@ function publishTitle(state) {
 
 // An agent or the CLI can change who is in a workspace with no change to the spaces.
 function watchManifests(state, cx) {
-  const dir = [...state.workspaces, ...(state.archived ?? [])][0]?.dir;
-  if (state.watching || !dir) return;
+  if (state.watching) return;
+  const dir = state.workspaces?.[0]?.dir ?? state.archived?.[0]?.dir;
+  if (!dir) return;
   state.watching = true;
   const root = dir.slice(0, dir.lastIndexOf("/"));
   cx.spawn(async (cx) => {
@@ -208,24 +213,38 @@ function watchManifests(state, cx) {
   });
 }
 
+const completedOpenings = () => openings().filter((r) => Array.isArray(r.ids)).map((r) => r.token);
+
+// A membership check can pass a slow full refresh. Only the latest request
+// may publish open rows, so an older snapshot can't send a space back to Other.
 function load(state, cx, { listOnly = false } = {}) {
-  if (state.fetching) {
+  if (!listOnly && state.fetching) {
     state.fetchAgain = true;
     return;
   }
-  state.fetching = true;
+  if (!listOnly) state.fetching = true;
+  const completed = completedOpenings();
+  state.opened = completed;
+  const request = ++state.listRequest;
   cx.spawn(async (cx) => {
     try {
-      state.workspaces = await hws(["list"]);
+      const workspaces = await hws(["list"]);
+      if (request === state.listRequest) {
+        state.workspaces = workspaces;
+        state.problem = null;
+        publishWorkspaceSpaces(workspaces, completed);
+        watchManifests(state, cx);
+        fit(state);
+        cx.notify();
+      }
+      if (listOnly) return;
       state.archived = await hws(["list", "--archived"]);
-      state.problem = null;
-      publishWorkspaceSpaces(state.workspaces);
       watchManifests(state, cx);
 
       // The list paints first, so a slow `git`, `hws tidy status` or `hws todo list` cannot hold up a new row.
       fit(state);
       cx.notify();
-      if (!listOnly) {
+      if (state.workspaces) {
         // A throwaway's folder is its scratch folder, so git is never asked there.
         // Avoid forking a burst of git and hws processes for every workspace
         // at once. One workspace needs at most three concurrent commands.
@@ -244,7 +263,8 @@ function load(state, cx, { listOnly = false } = {}) {
         state.windowPx = await windowHeight();
       }
     } catch (e) {
-      state.problem = message(e);
+      if (request === state.listRequest) state.problem = message(e);
+      if (listOnly) return cx.notify();
     }
     state.fetching = false;
     if (state.fetchAgain) {
@@ -342,6 +362,8 @@ const changeKey = () => spaces().map((s) => s.id).join();
 // lists, because the manifest may not exist until the delayed load.
 function check(state, cx) {
   const key = changeKey();
+  const requests = shared(OPENING);
+  if (Array.isArray(requests) && requests.some((r) => !(r?.until > Date.now()))) setShared(OPENING, openings());
   fit(state);
   if (key === state.spaceKey) return;
   state.spaceKey = key;
@@ -360,6 +382,7 @@ export function startSidebar(cx) {
     problem: null,
     fetching: false,
     fetchAgain: false,
+    listRequest: 0,
     spaceKey: changeKey(),
     folded: new Set(JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "[]")),
     ahead: {},
@@ -413,7 +436,7 @@ function newRow(t) {
     .text_color(t.muted)
     .hover((s) => s.bg(t.hover).text_color(t.foreground))
     .on_click(() => openWorkspaceForm())
-    .child(svg(icon("plus")).size(14).flex_none())
+    .child(svg(icon("folder-plus")).size(14).flex_none())
     .child("New workspace");
 }
 
@@ -752,7 +775,8 @@ function list(t, state) {
     .children(rows(t, state));
 }
 
-export function drawSidebar(state) {
+export function drawSidebar(state, cx) {
+  if (completedOpenings().some((token) => !state.opened?.includes(token))) load(state, cx, { listOnly: true });
   const t = theme();
   const isCollapsed = isNarrow();
   if (state.workspaces) publishTitle(state);
@@ -779,7 +803,7 @@ export function drawSidebar(state) {
         .text_size(11.5)
         .text_color(t.dim)
         .when(!isCollapsed, (el) => el.child("Workspaces"))
-        .child(iconButton(t, "sidebar-launcher", "plus", 26, () => run("mod.open", { name: "hws-new" }))),
+        .child(iconButton(t, "sidebar-launcher", "plus", 26, () => run("mod.open", { name: "hws-new" })).tooltip("New terminal, workspace, note or sketch")),
     )
     .when(!isCollapsed, (el) => el.child(list(t, state)));
 }

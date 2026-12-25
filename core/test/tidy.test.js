@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -425,7 +425,7 @@ test('start writes the packet, opens a Tidy tab and records the pass', (t) => {
   assert.equal(packet.places.history, join(manifest.folder, '.herdr-workspace', `demo-${manifest.id.slice(-6)}`, 'history'));
   assert.deepEqual(packet.live.artifacts.map((item) => item.id), ['a1']);
   assert.deepEqual(packet.live.decisions.inForce, []);
-  assert.deepEqual(packet.live.cards, [{ id: 'c2', title: 'Card c2', column: 'todo' }]);
+  assert.deepEqual(packet.live.cards, [{ id: 'c2', title: 'Card c2', column: 'todo', owner: 'agent', notes: '', note: '', report: '', replies: [], updatedAt: 2 }]);
   assert.equal(packet.writers.decisions, null);
   assert.deepEqual(packet.current, { path: noteOf(manifest), exists: false, hash: null, tidiedAt: null, covers: null });
   assert.deepEqual(packet.since.sessions.map((item) => item.id), ['s1']);
@@ -502,6 +502,7 @@ function writeProposal(box, manifest, packet, change = {}) {
     version: 1,
     workspace: manifest.id,
     packet,
+    revision: packetOf(box, manifest).revision,
     summary: 'Tidy the plan',
     current: NEW_NOTE,
     demote: [
@@ -568,7 +569,7 @@ test('the proposal names its workspace, so apply needs no flag', (t) => {
 });
 
 for (const part of ['current', 'demote', 'artifacts', 'cards']) {
-  test(`apply --skip ${part} leaves that part alone and still stamps current`, (t) => {
+  test(`apply --skip ${part} leaves that part alone and only stamps a written note`, (t) => {
     const box = sandbox(t);
     const { manifest, folder, packet } = applyFixture(box);
     const file = writeProposal(box, manifest, packet);
@@ -587,7 +588,8 @@ for (const part of ['current', 'demote', 'artifacts', 'cards']) {
     assert.deepEqual(archivedIds(box, manifest), part === 'cards' ? [] : ['c1', 'c2']);
     const recorded = box.manifest(manifest.id);
     assert.equal(recorded.tidy, undefined);
-    assert.deepEqual(recorded.current.covers, packetOf(box, manifest).cutoff);
+    if (part === 'current') assert.equal(recorded.current, undefined);
+    else assert.deepEqual(recorded.current.covers, packetOf(box, manifest).cutoff);
   });
 }
 
@@ -991,4 +993,180 @@ test('a throwaway keeps its drafts in its own state folder', (t) => {
 
   const link = join(box.root, 'workspaces', manifest.id, 'surfaces', surface.id, 'drafts');
   assert.equal(existsSync(link), false);
+});
+
+const noMoves = { demote: [], artifacts: [], cards: [] };
+
+test('refresh refuses an older proposal even when the new packet matches an updated note', t => {
+  const box = sandbox(t);
+  const { manifest, folder, packet } = applyFixture(box);
+  const file = writeProposal(box, manifest, packet, { decisions: [decision('Desk manager')] });
+  const first = packetOf(box, manifest);
+  writeNote(manifest, '# Weekend escalations go to the on-call lead\n');
+  assert.match(box.hws(['tidy', 'apply', '--file', file]).stderr, /current note .* changed/);
+  assert.equal(freshPass(box, manifest), packet);
+  assert.notEqual(packetOf(box, manifest).revision, first.revision);
+  const before = box.manifest(manifest.id);
+  const result = box.hws(['tidy', 'apply', '--file', file]);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /proposal is stale/);
+  assert.deepEqual(box.manifest(manifest.id), before);
+  assert.equal(readFileSync(noteOf(manifest), 'utf8'), '# Weekend escalations go to the on-call lead\n');
+  assert.equal(readFileSync(join(folder, 'docs', 'scrap.md'), 'utf8'), 'scrap');
+  assert.deepEqual(archivedIds(box, manifest), []);
+  assert.deepEqual(box.json(['decision', 'list', '--workspace', manifest.id]).decisions, []);
+  assert.equal(status(box, manifest).record.updates, null);
+});
+
+test('packets require the exact active revision and cannot be replayed or used after stop', t => {
+  const box = sandbox(t);
+  const { manifest, packet } = applyFixture(box);
+  const proposal = change => writeProposal(box, manifest, packet, { ...noMoves, current: '# Old\n', ...change });
+  const apply = file => box.hws(['tidy', 'apply', '--file', file]);
+  assert.match(apply(proposal({ revision: undefined })).stderr, /revision.*required/);
+  assert.match(apply(proposal({ revision: 'wrong' })).stderr, /proposal is stale/);
+  const copied = join(box.dir, 'packet-copy.json');
+  writeFileSync(copied, readFileSync(packet));
+  assert.match(apply(proposal({ packet: copied })).stderr, /current workspace Tidy packet/);
+  const file = proposal();
+  assert.equal(apply(file).code, 0);
+  assert.match(apply(file).stderr, /proposal is stale/);
+  freshPass(box, manifest);
+  const cancelled = proposal();
+  box.json(['tidy', 'stop', '--workspace', manifest.id]);
+  assert.match(apply(cancelled).stderr, /proposal is stale/);
+});
+
+test('review includes waiting details and rejects changes to tasks, decisions and tracked inputs', t => {
+  const box = sandbox(t);
+  const { manifest, folder } = applyFixture(box);
+  const source = join(folder, 'rota.md');
+  writeFileSync(source, 'Weekend rota');
+  box.json(['artifact', 'add', '--workspace', manifest.id, '--file', source, '--in-place']);
+  writeCards(box, manifest, [card('c4', 'waiting', { notes: 'Morgan has not confirmed.', note: 'Who covers Saturday?' })]);
+  const propose = () => writeProposal(box, manifest, freshPass(box, manifest), noMoves);
+  const reject = (file, pattern) => {
+    const result = box.hws(['tidy', 'apply', '--file', file]);
+    assert.match(result.stderr, pattern);
+    assert.equal(result.code, 1);
+    assert.equal(readFileSync(noteOf(manifest), 'utf8'), '# Old\n');
+    assert.equal(box.manifest(manifest.id).current, undefined);
+    assert.equal(status(box, manifest).record.updates, null);
+  };
+  const first = propose();
+  const [task] = packetOf(box, manifest).live.cards;
+  assert.equal(task.notes, 'Morgan has not confirmed.');
+  assert.equal(task.note, 'Who covers Saturday?');
+  writeCards(box, manifest, [card('c4', 'waiting', { notes: 'Awaiting different cover.' })]);
+  reject(first, /tasks changed/);
+  const second = propose();
+  box.json(['decision', 'add', '--workspace', manifest.id, '--title', 'On-call lead', '--why', 'Approved']);
+  reject(second, /decisions changed/);
+  const third = propose();
+  writeFileSync(source, 'Weekend rota changed.');
+  reject(third, /artifacts changed|Sources changed/);
+});
+
+test('weekend and weekday scopes stay distinct in the log, the packet and a replacement', t => {
+  const box = sandbox(t);
+  const m = box.app();
+  const add = (...args) => ['decision', 'add', '--workspace', m.id, '--title', 'Desk manager', '--why', 'Current policy', ...args];
+  const weekend = box.json(add('--scope', 'Weekend'));
+  const weekday = box.json(add('--scope', 'Weekday'));
+  assert.equal(weekend.scope, 'Weekend');
+  assert.match(box.hws(add('--scope', 'Weekday', '--replaces', weekend.id)).stderr, /outside the proposed scope/);
+  assert.equal(box.hws(add('--scope', 'a\nb')).code, 2);
+  const packet = freshPass(box, m);
+  assert.deepEqual(packetOf(box, m).live.decisions.inForce.map(d => d.scope), ['Weekend', 'Weekday']);
+  const propose = changes => writeProposal(box, m, packet, { ...noMoves, decisions: changes });
+  const contact = decision('On-call lead', { scope: 'Weekend', replaces: [weekend.id] });
+  const wrong = propose([{ ...contact, replaces: [weekday.id] }]);
+  assert.match(box.hws(['tidy', 'apply', '--file', wrong]).stderr, /outside the proposed scope/);
+  const repeated = propose([contact, contact]);
+  assert.match(box.hws(['tidy', 'apply', '--file', repeated]).stderr, /cannot be replaced twice/);
+  const applied = box.json(['tidy', 'apply', '--file', propose([contact])]);
+  assert.equal(applied.decisions[0].scope, 'Weekend');
+  const log = box.json(['decision', 'list', '--workspace', m.id]).decisions;
+  assert.deepEqual(log.map(d => [d.scope, d.replacedBy]), [['Weekend', 'D-003'], ['Weekday', null], ['Weekend', null]]);
+});
+
+test('Tidy includes verified Codex history, warns on missing logs, and keeps the reviewer out of its own packet', t => {
+  const box = sandbox(t);
+  const m = box.app();
+  const root = box.folder('home/.codex/sessions');
+  const register = id => box.json(['register', '--tool', 'codex', '--session', id, '--terminal', m.terminals[0].terminal, '--folder', m.folder]);
+  const rollout = (id, text) => {
+    const file = join(root, 'rollout-2026-12-20T00-00-00-' + id + '.jsonl');
+    const records = [
+      { type: 'session_meta', payload: { id, cwd: m.folder } },
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } },
+    ];
+    writeFileSync(file, records.map(r => JSON.stringify(r)).join('\n') + '\n');
+    const past = new Date(Date.now() - 3 * HOUR);
+    utimesSync(file, past, past);
+  };
+  for (const id of ['launch', 'absent', 'reviewer']) register(id);
+  rollout('launch', 'Invite 17 teams.');
+  rollout('reviewer', 'Tidy the current note.');
+  setCurrent(box, m, { sessionsThrough: Date.now() - HOUR });
+  const before = status(box, m);
+  assert.equal(before.behind.sessions, 2);
+  assert.ok(before.warnings.some(w => w.includes('absent')));
+  const env = { HC_TERMINAL_ID: m.terminals[0].terminal, CODEX_THREAD_ID: 'reviewer' };
+  const prepare = () => box.json(['tidy', 'start', '--here'], env).packet;
+  const first = prepare();
+  const sessions = packetOf(box, m).since.sessions;
+  assert.deepEqual(sessions.map(s => [s.tool, s.id, s.title]), [['codex', 'launch', 'Invite 17 teams.']]);
+  const proposal = writeProposal(box, m, first, { ...noMoves, current: 'Approved [session:codex:launch]' });
+  rollout('reviewer', 'Finishing the proposal');
+  box.json(['tidy', 'apply', '--file', proposal], env);
+  rollout('absent', 'Recovered recording notice.');
+  prepare();
+  assert.deepEqual(packetOf(box, m).since.sessions.map(s => s.id), ['absent']);
+});
+
+test('a late meeting remains a suggestion and a changed citation invalidates the review', t => {
+  const box = sandbox(t);
+  const m = box.app();
+  const meeting = join(m.folder, 'weekend.md');
+  writeFileSync(meeting, 'Scope: Weekend\nDecision: Route weekend escalations to the on-call lead.\n');
+  box.json(['connect', '--workspace', m.id, '--folder', m.folder, '--files', 'on']);
+  box.json(['artifact', 'add', '--workspace', m.id, '--url', 'https://example.invalid/ops', '--shared', '--scope', 'Weekend']);
+  const packet = freshPass(box, m);
+  const { live, sources } = packetOf(box, m);
+  assert.equal(live.artifacts[0].shared, true);
+  assert.equal(live.artifacts[0].scope, 'Weekend');
+  assert.deepEqual(live.decisions.inForce, []);
+  const claim = sources.suggestions.find(item => item.path === meeting);
+  assert.equal(claim.line, 2);
+  assert.equal(claim.scope, 'Weekend');
+  const file = writeProposal(box, m, packet, { ...noMoves, decisions: [decision(claim.text, { scope: claim.scope })] });
+  writeFileSync(meeting, 'Scope: Weekend\nThe contact is still being discussed.');
+  assert.match(box.hws(['tidy', 'apply', '--file', file]).stderr, /Sources changed/);
+  assert.deepEqual(box.json(['decision', 'list', '--workspace', m.id]).decisions, []);
+  assert.equal(existsSync(noteOf(m)), false);
+});
+
+test('a direct session citation is rechecked before apply', t => {
+  const box = sandbox(t);
+  const m = box.app();
+  const transcript = box.transcript(m, 'ops', { hours: 2 });
+  const packet = freshPass(box, m);
+  const file = writeProposal(box, m, packet, { ...noMoves, current: 'On-call lead [session:claude:ops]' });
+  writeFileSync(transcript, JSON.stringify(typed('Pause the rota change.')) + '\n', { flag: 'a' });
+  assert.match(box.hws(['tidy', 'apply', '--file', file]).stderr, /Session claude:ops changed/);
+  assert.equal(existsSync(noteOf(m)), false);
+});
+
+test('two concurrent decision edits cannot both replace the same decision', async t => {
+  const box = sandbox(t);
+  const m = box.app();
+  const add = ['decision', 'add', '--workspace', m.id, '--scope', 'Weekend', '--why', 'Approved'];
+  box.json([...add, '--title', 'Desk manager']);
+  const results = await Promise.all(['Primary on call', 'Backup on call'].map(title =>
+    box.hwsAsync([...add, '--replaces', 'D-001', '--title', title])));
+  assert.deepEqual(results.map(r => r.code).sort(), [0, 1]);
+  const { decisions } = box.json(['decision', 'list', '--workspace', m.id]);
+  assert.equal(decisions.length, 2);
+  assert.equal(decisions[0].replacedBy, decisions[1].id);
 });

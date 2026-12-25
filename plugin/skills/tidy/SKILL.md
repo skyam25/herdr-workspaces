@@ -28,6 +28,7 @@ The first prompt names the packet when the Tidy button started the pass. Otherwi
 
 | Field | Use |
 |---|---|
+| `revision` | Copy this exact value into the proposal. A refreshed packet invalidates earlier proposals |
 | `folder` | Where agents run. `[file:PATH]` cites are relative to it |
 | `home` | Where the workspace's files live, the same as `folder` unless it has its own |
 | `stage` | How to treat options and contradictions, below |
@@ -37,10 +38,12 @@ The first prompt names the packet when the Tidy button started the pass. Otherwi
 | `current` | The note's `path`, whether it `exists`, its `hash`, and the last pass's `tidiedAt` and `covers` |
 | `live.artifacts` | Every artifact not yet superseded, including old ones the stream no longer lists |
 | `live.decisions` | The decision log's `path` and the entries still `inForce` |
-| `live.cards` | Cards not yet done. Next draws on these |
+| `live.cards` | Open cards with notes, replies and owner. Reuse existing waiting cards. A possible volunteer remains unconfirmed until the original evidence says otherwise |
+| `warnings` | Gaps in session coverage. Explain any that affect the answer |
+| `sources` | Optional local source report. Check each relevant suggestion’s path, version, line, quote and scope against the original before proposing a decision. Follow `reviewInputs` on affected deliverables to identify the sections to check. Review possible duplicates before creating a file. Never merge or delete them automatically |
 | `since` | Stream items newer than the last pass, by source. An artifact with `editedAt` changed after the last pass. Every card in `since.cards` is Done |
-| `candidates` | Existing files and web documents the workspace does not track yet, below |
-| `cutoff` | What the pass covers. `hws` stamps it on apply, so leave it alone |
+| `candidates` | Up to 40 adoption suggestions. `more` counts omitted suggestions. Use the full source report for connected folders |
+| `cutoff` | What the pass covers. `hws` stamps it when writing the note, so leave it alone |
 
 | Stage | Do |
 |---|---|
@@ -60,7 +63,7 @@ A workspace tracks what `hws` recorded, so other work shows up under `candidates
 | `place` | A document sits loose in the workspace's artifacts or notes place | Register it. It is this workspace's own work |
 | `folder` or `linked`, or a link with none | A folder scan found it, or a document names it | Ask first, and never register one without the person's yes |
 
-For the ones that need a yes, ask with the AskUserQuestion tool which belong to this workspace, naming each by title and path. After you register anything, run `hws tidy start --here` again so the packet lists it.
+Only ask about relevant candidates that need a yes. Use AskUserQuestion when available or ask in chat. Name each by title and path. Keep unrelated sources in place. After you register anything, run `hws tidy start --here` again so the packet lists it.
 
 | Candidate | Register with |
 |---|---|
@@ -73,7 +76,7 @@ If you cannot ask, register nothing and read the candidates whose titles bear on
 
 | Source | Read |
 |---|---|
-| `since.sessions` | Run `hws session read ID`, which prints the conversation by turn and the files each turn wrote. Never parse the JSONL at `transcript` yourself. Add `--tools` to see every tool call, such as the link of a web document a turn made. For a long session, read the last turns first with `--turns A-B`, where decisions land, then read back far enough to learn what they replaced |
+| `since.sessions` | Run `hws session read ID --tool codex` for Codex and `hws session read ID --tool claude` for Claude. Read original user turns in sequence. Folder history is read-only. It grants no permission to resume a session or send input. Never parse the JSONL at `transcript` yourself. For Claude, add `--tools` to see tool calls, such as the link of a web document a turn made. For a long session, read the last turns first with `--turns A-B`, where decisions land, then read back far enough to learn what they replaced |
 | `since.artifacts` | The file at `path`. A bundle folder holds `prompt.md`, and `comments.md` when someone commented. An item with `type` `note` is a written note, so weigh it like one of the person's own documents |
 | `since.commits` | `subject` first. Run `git -C <folder> show --stat <sha>` when the subject is not enough |
 | `since.cards` | `notes`, `note`, `report` and `replies` are inline. A Done card's `report` says what happened. Group by `run` and saved session when present. Read each relevant conversation once, even when several cards share it. Follow `hws context --ref card:ID` for linked decisions and outputs |
@@ -82,7 +85,7 @@ Read the whole current note when `current.exists` is true. Read only what you ne
 
 Keep existing `[topic:slug]` and `[decision:D-001]` links with the facts they support. Use the same topic slug across related work. Never assume that all cards handled by one agent are about the same subject.
 
-Each artifact needs the reader that fits it.
+A shared original can govern only its listed scope. Treat a link as unverified until the person authorizes access and you can verify the source. Keep tentative edits and open questions local. Never automatically fetch external links or publish changes. When the person requests access, use the matching reader.
 
 | Artifact | Read it with |
 |---|---|
@@ -91,7 +94,7 @@ Each artifact needs the reader that fits it.
 | `.pptx`, `.docx`, `.xlsx` or `.pdf` | The matching document skill, or a text extraction when no skill is listed |
 | A file with a `<file>.feedback.md` beside it | Read that log too, because it holds the review decisions |
 
-A link has no modified time, so read every live link on each pass. Read a source before you say the note matches it, because one more read beats writing that it was not checked. When a source truly cannot be read, name it under Open questions and do not claim the work is unchanged.
+If an unavailable source affects a decision, name it under Open questions. Do not claim its content is unchanged.
 
 ## Decide what counts
 
@@ -175,7 +178,7 @@ The note has five fixed headings, in this order.
 | `[topic:slug]` | A line of work spanning tasks, decisions and sessions |
 | `[decision:D-001]` | A specific choice in the decision log |
 | `[card:ID]` | A card on the task list |
-| `[session:ID]` | A session id from `since.sessions`, or one the note already cites |
+| `[session:ID]` | A session id from `since.sessions`, or one the note already cites. Use `[session:codex:ID]` for Codex, and identify the supporting turn in the review |
 | `[commit:SHA]` | A short commit sha |
 | `[artifact:ID]` | An artifact id |
 | `[file:PATH]` | A file, relative to `folder` |
@@ -190,7 +193,8 @@ Add one `decisions` entry for each decision the stream gained. Leave out anythin
 | `why` | The reason, in one to three sentences |
 | `decidedAt` | The day it was made, `YYYY-MM-DD`, from the source's own timestamp and never today by default. For a card, use a date its report states, else `updatedAt` |
 | `cites` | Cites without brackets, such as `card:t1a2b3` |
-| `replaces` | Ids from `live.decisions.inForce` that this overturns. Omit when none |
+| `scope` | Optional single line naming the area this applies to. Preserve the existing scope on a replacement. Leave other scopes intact |
+| `replaces` | Ids from `live.decisions.inForce` that this overturns within the same scope. Omit when none |
 
 When `writers.decisions` names another tool, leave `decisions` empty and keep the lines in the note.
 
@@ -216,6 +220,7 @@ Write both files in the packet's folder.
 {
   "version": 1,
   "workspace": "<packet.workspace>",
+  "revision": "<packet.revision>",
   "packet": "/abs/packet.json",
   "summary": "What changed since the last pass, in one paragraph for the person",
   "current": "Full text of the new current note",
@@ -226,7 +231,7 @@ Write both files in the packet's folder.
 }
 ```
 
-Use empty arrays when nothing changes. The summary stays in the workspace's update log, so say what changed and name any pivot. `proposal.md` holds these sections.
+Use empty arrays when nothing changes. Never substitute a newer revision into an older proposal. After a refresh, check the updated evidence, recreate both files and request review again. The summary stays in the workspace's update log, so say what changed and name any pivot. `proposal.md` holds these sections.
 
 1. The summary.
 2. The note as a diff in a `diff` block, from `diff -u old new`. Show the full note when none exists yet.
@@ -251,4 +256,4 @@ Tell the person that the note stays as it is until they press Done. Do not poll.
 | `My edited copy of proposal.md`, comments, or asks for changes | Carry the changes into both files and open the page again. `hws tidy apply` reads only `proposal.json` |
 | Cancels | `hws tidy stop`, or just end the turn when you started with `--here` |
 
-`hws tidy apply` saves the previous note to history and adds an entry to the update log. It refuses when the current note changed after the packet was written, when its place moved, when a listed card has left Done, or when `replaces` names a decision that is gone or already replaced. It checks everything before it writes, so a refused apply changes nothing. Fix the proposal or tell the person, because a new `hws tidy start` writes a fresh packet. When apply succeeds, report what it printed and end the turn.
+`hws tidy apply` saves the previous note to history and adds an entry to the update log. It rejects a stale or consumed revision, changed evidence, a moved current note, a card that left Done, or a conflicting replacement. If validation fails, refresh the packet and get a fresh review before applying. Skipping the note preserves its earlier coverage. When apply succeeds, report what it printed and end the turn.

@@ -81,6 +81,11 @@ const isUrl = (ref) => /^[a-z][a-z0-9+.-]*:/i.test(ref);
 // Throws with a message to show when the output does not open.
 export async function openOutput(agent, folder, ref, action = "open") {
   const target = outputTarget(ref, folder);
+  if (action === "browser") {
+    const result = await hws(["browser", target, "--terminal", agent.address, ...(agent.chatPane ? ["--chat-tab", agent.tab] : [])]);
+    showPane(result.tab, result.pane);
+    return;
+  }
   if (opensAsPage(ref) && (action === "review" || /\.html?$/i.test(ref))) return openDocument(agent, target, "page");
   if (isUrl(ref)) {
     const r = await exec(window()?.platform === "linux" ? "xdg-open" : "open", [target]);

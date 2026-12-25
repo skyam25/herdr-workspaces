@@ -1,6 +1,20 @@
 # Next steps
 
-Handoff updated December 21, 2026. See the [README](../README.md) for setup, [guide](GUIDE.md) for workflows and [contract](CONTRACT.md) for interfaces.
+Handoff updated December 24, 2026. See the [README](../README.md) for setup, [guide](GUIDE.md) for workflows and [contract](CONTRACT.md) for interfaces.
+
+## Workspace panel simplification
+
+December 24, 2026 on macOS 27.3.1, Herdr 0.1.21 and Node 26.15.0. See the [design decisions](WORKSPACE-PANEL.md#simplification-pass), [dialog tests](../mods/test/project.test.mjs), [header simulations](../mods/test/simulate.test.mjs) and [paired Rex scenarios](../core/test/continuity-probe.mjs). All 665 mod tests and six project and continuity checks passed. One initial simulation still expected instructions in the collapsed header. Updated it to verify both states. All 105 [native state checks](../mods/test/forced-check.mjs) passed. The four updated files were installed. The installed panel matched the checkout and both passed the native checker with the existing reload timer warning. Inspected the live sidebar with Herdr’s screenshot command. The workspace panel was closed, so verification of its interactions used simulated actions and synthetic native states. No live gestures, agent launches, permission changes or user workspace edits.
+
+## Project continuity follow-up
+
+December 24, 2026 on macOS 27.3.1 and Node 26.15.0. [Scenario results and timings](CONTINUITY-BENCHMARK.md) cover three benchmark passes, two fresh agent pickups, [paired comparisons and replay](../core/test/continuity-probe.mjs), 714 core passes, 663 mod passes and 154 plugin passes. One Linux-only skip. Private pasteboard, process and native checks passed after sandbox restrictions blocked the first attempt. The installed panel matched the checkout and passed with a reload timer warning. Synthetic state only. No live model launches, real history connections, manual gestures or remote edits. Regenerate any outstanding Tidy proposal before review. See [panel recommendations](WORKSPACE-PANEL.md) for remaining work.
+
+## Project continuity compared with Rex
+
+December 24, 2026 on macOS 27.3.1 and Node 26.15.0. The [comparison and reproduction steps](REX-CONTINUITY-REVIEW.md) cover 446 passing Herdr checks, 27 passing Rex checks and three [diagnostics](../core/test/continuity-probe.mjs) with private fake desktop state and synthetic evidence. Corrected a diagnostic that looked for JSON errors on stderr. No live agent runs, desktop gestures or external edits.
+
+Fix the Tidy replay first. A refreshed packet allowed an old proposal to overwrite a corrected note and report it as current. A history snapshot retained the correction. Registered Codex sessions were searchable but absent from Tidy, and the artifact scan missed loose meeting notes. The review proposes folder opt-ins, catch-up and source checks. No product changes or installation.
 
 ## Opening HTML from a Mac terminal
 
@@ -9,6 +23,20 @@ December 21, 2026 on macOS 27.3.1, Herdr 0.1.21 and Node 26.15.0. The full mod s
 A simulated click through the installed handler produced a single `/usr/bin/open` call with the absolute path of the [sample HTML file](../surface/app/src/renderer/index.html). Launch Services identified Safari for that path. The photographed project was absent on this Mac. No live pointer click, browser launch or Linux desktop test.
 
 Added the shortcut hint to the [focused local terminal header](../mods/hws-pane/main.js). All 637 mod tests passed, including the [pane checks](../mods/test/pane.test.mjs). Native checks passed for both source mods and the installed header. A live window capture confirmed the hint next to the folder in a Codex pane. The cropped header is in `.herdr-workspace/reviews/2026-12-21-html/header.png` locally. Narrow panes and a live Claude Code pane were not visually checked.
+
+## Optional browser previews
+
+December 19, 2026 on Apple silicon, macOS 27.2.1, Node 26.15.0, Herdr Desktop 0.1.21 and hc 0.1.23. The [browser command](../core/commands/browser.js) uses [herdr-web-browser v1.10.1](https://github.com/MattJColes/herdr-web-browser/releases/tag/v1.10.1) and Chrome for Testing 159.0.8154.112 on this Mac. The [guide](GUIDE.md#optional-browser) covers setup and shared sign-ins. Installed the browser controls and merged the agent menu changes without changing shortcuts, layout, logins or global agent instructions.
+
+The CLI suite passed 692 tests with the Linux Trash check skipped. All 634 mod tests passed after rerunning six sandbox-blocked process and pasteboard checks. All 101 native states and controls behaved as expected. The three installed HWS mods passed validation with timer warnings in panel and work. Upstream passed 106 unit and four headless tests. See the [placement tests](../core/test/browser.test.js), [agent menu tests](../mods/test/actions.test.mjs) and [output tests](../mods/test/work.test.mjs).
+
+A pseudo-terminal test with real Chrome and fake desktop commands covered local HTML, a loopback server, pane reuse and a parked Chat with another tab selected. A live background Herdr tab opened the browser beside a disposable cat terminal and returned the expected page snapshot. Herdr wrapped cat in a login shell, so the test checked its foreground process. Closing the test tab released the page. Local evidence is in `.herdr-workspace/reviews/2026-12-19-browser/integration.md`. Live Chat, agent sends, pointer interactions, Linux and performance remain untested.
+
+## Workspace creation in the sidebar
+
+December 18, 2026 on macOS 27.2.1, Node 26.15.0 and Herdr 0.1.21. The [sidebar simulations](../mods/test/simulate.test.mjs) reproduced the first space appearing in Other spaces before the manifest existed. After the [sidebar changes](CONTRACT.md#spaces-sidebar-section) all 631 mod tests passed, including first creation with a slow archive lookup, adopting a space, additions finishing out of order, abandoned requests, remote rows and failure recovery. Native checks passed for hws-new, hws-panel, hws-spaces and hws-actions with a panel reload timer warning. Tests used fake desktop commands. No live workspace creation, agent launch or pointer automation.
+
+All 101 [native states and controls](../mods/test/forced-check.mjs) behaved as expected. Only the six changed mod files were installed after comparing their previous versions with the checkout. All six matched after copying. The installed mods passed native validation and the running window kept its layout, space, tab and focused pane. The same two remote connection timeouts remained. The local layout and actions menu have unrelated differences and were left alone.
 
 ## Read-only scratch review and throwaway activity
 

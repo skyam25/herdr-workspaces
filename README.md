@@ -23,7 +23,7 @@ Keep the checkout in place. The installer links `~/.local/bin/hws` to it, instal
 ## Try a workspace
 
 1. Click **+** beside **Workspaces** and choose **New workspace…**. Pick an existing project folder under **Claude runs in**. Leave **Workspace files in** blank to keep workspace files under `.herdr-workspace/`, or choose a separate existing folder.
-2. Start Claude Code in the new space and run `/workspace` to see its context. Switch between **Chat** and **Terminal** in the pane header. That switch also works with Codex. The session hook and bundled skills come from Claude Code.
+2. Start Claude Code in the new space and run `/workspace` to see its context. Switch between **Chat** and **Terminal** in the pane header. That switch also works with Codex, Antigravity CLI, Pi and OpenCode. [Right-click a message to copy a link](docs/GUIDE.md#chat-and-links). The session hook and bundled skills come from Claude Code.
 3. Ask the agent to draft a Markdown file and open it with `hws review`. Pin a comment and press **Done**. If the original session can no longer be verified, use **Copy link** or **Open terminal** to pass on the work.
 4. Open **Workspace** to see the agent log, notes and artifacts. Choose **Add tasks** for a shared task board. Use **Tidy** to review a proposed update to the current note and decision log.
 
@@ -38,6 +38,7 @@ Add `[topic:guest-checkout]` to task notes to connect work across agents. Open *
 | Open a local web page on Mac | ⌘-click a path like `./preview.html` in a Herdr terminal. It opens in your default app for HTML files. |
 | Read files side by side with a terminal | Run `hws view README.md package.json` from this checkout in Herdr. Viewer opens both files in tabs. You can also Cmd-click a Markdown or code path in a terminal. |
 | Review HTML | `hws view page.html` opens an interactive page. Use `hws view --raw page.html` to inspect its source in Viewer. |
+| Preview a dev server | With the [optional browser](docs/GUIDE.md#optional-browser), run `hws browser localhost:3000` or choose **Open browser** in an agent’s **+** menu. |
 | Comment on a draft or edit it | In **Outputs**, click a Markdown file to read it. Choose **Review** for comments or **Open as note** to edit. |
 | Sketch or take notes | Use the agent pane's **+** menu to send the result back to that agent. The launcher's **New sketch** and **New note** open standalone. |
 | Pick up an earlier session | Choose **Search workspace…** in Workspace or use `hws search WORDS` to find Claude and Codex conversations, tasks, decisions and artifacts. |

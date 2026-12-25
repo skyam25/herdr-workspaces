@@ -258,8 +258,8 @@ async function main() {
   // A failed register only loses resume and Outputs, so the session still learns its workspace.
   // The folder tells Outputs where this session's outputs file lives.
   const compact = input.source === "compact";
-  const [, line] = await Promise.all([
-    hws(["register", "--terminal", terminal, "--session", sessionId, "--folder", folder, "--json"]),
+  const [registration, line] = await Promise.all([
+    hws(["register", "--terminal", terminal, "--session", sessionId, "--folder", folder, "--json"], { env: { ...process.env, HWS_STARTUP_BRIEF: input.agent_id || input.agent_type ? "" : "1" } }),
     hws(["current", "--line"]),
   ]);
 
@@ -286,6 +286,7 @@ async function main() {
     herdr && terminalContext(terminal),
     kept && NOTE_RULE,
     kept && RECALL,
+    kept && parse(registration)?.brief?.split("\n").filter(line => /^(For a current plan|Review inputs|Unconfirmed|Missing|Use hws sources|Shared original)/.test(line)).join("\n").slice(0, 1400),
     own("decisions") && DECISIONS,
     kept && (compact ? "Use `hws context` for linked work and `hws artifact scan` for files." : artifactsContext(scan)),
     tasks && herdr && TASK_LIST,

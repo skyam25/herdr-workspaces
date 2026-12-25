@@ -13,7 +13,7 @@ const labels = { space: "Space", decision: "Decision", card: "Task", artifact: "
 function result(item) {
   const { kind, id, turn, tool, related } = item;
   const label = tool === "codex" ? "Codex" : tool === "claude" ? "Claude" : labels[kind];
-  return { ...item, name: item.title, label: turn ? label + " · " + turn : label,
+  return { ...item, name: item.title, label: item.readOnly ? label + " · History" + (turn ? " · " + turn : "") : turn ? label + " · " + turn : label,
     key: [kind, tool, id, turn].join("-"), detail: item.detail || id,
     preview: [item.preview || item.detail, related?.length && "Related work · " + related.join(" · ")].filter(Boolean).join("\n") };
 }
@@ -21,8 +21,8 @@ function result(item) {
 export function initSearch(view, cx, p) {
   let request = 0;
   const select = (row, cx) => {
-    if (row.kind === "decision") {
-      view.detail = row;
+    if (row.kind === "decision" || row.readOnly) {
+      view.detail = row.readOnly ? { ...row, detail: row.preview || row.detail } : row;
       cx.notify();
       return;
     }

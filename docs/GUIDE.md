@@ -2,6 +2,19 @@
 
 What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move off Agent Brief. See [installation](../README.md#install) and the [command reference](CONTRACT.md#cli-hws).
 
+## Pick up a project
+
+A plain space can stay independent. In Workspace, **Open** a suggested project to switch to its existing space. **Add this space** includes the whole space. Neither action connects conversation history. You can work without Tasks.
+
+1. In a kept workspace, choose **Folders…**. Connect files for a project directory and its subfolders, or connect Codex history for that exact directory. Each change saves immediately. Turn on the startup brief separately if you want it. Choose **Done** to close the dialog. A standalone chat in a connected directory can appear in history. Exclude a thread with `hws connect --exclude ID`.
+2. Choose **Local preview** to check evidence without starting an agent. Inspect affected files, current decisions, unconfirmed suggestions, open tasks and excerpts. Check coverage before relying on the result. Use Search for the original wording. A shared original stays unverified until you check it.
+3. Choose **Catch me up…** to start an agent. Pick **Brief only** for a report or **Review updates** to propose changes. Use **Agent settings…** to change the engine or model. **Save defaults** remembers the engine, mode and model and keeps the dialog open. Focus applies once. Only **Start briefing** or **Start review** launches the agent. Evidence may reach the chosen provider.
+4. Review the cited evidence before accepting updates. If Tidy reports stale evidence, regenerate and review the proposal again. Old proposal files cannot be reused.
+
+Expand **Details** to see the project and scratch paths, edit instructions or add a task list. Once you have a list, its counts stay visible with Details closed.
+
+See the [commands and limits](CONTRACT.md#project-evidence-and-catch-up) and [scenario results](CONTINUITY-BENCHMARK.md).
+
 ## What it is
 
 - Typed workspaces for the Herdr desktop app. A workspace groups one or more Herdr spaces, a folder, an optional task list and the work that comes out of it.
@@ -25,10 +38,26 @@ What Herdr Workspaces adds to Herdr, how agents learn to use it, and how to move
 | Sidebar, Workspaces | Each workspace, its spaces and open windows, plus Unfiled work |
 | Workspace panel | Scratch folder, notes, artifacts, open surfaces, related work, current note, recent activity, agents and file locations. An artifact's `···` menu marks it superseded or stops tracking it, and an ended session's `×` removes it from the workspace |
 | Right panel, Outputs | Each agent's declared deliverables, then touched documents, with Review, Open as note and Copy path |
-| Tasks | A full-width board in its own space. Choose **Add tasks** to create one. The badge counts cards waiting on you |
+| Tasks | A full-width board in its own space. Choose **Details → Add tasks** in the Workspace panel to create one. The badge counts cards waiting on you |
 | Viewer | One pane per Herdr tab with separate file tabs for images, Markdown, PDFs, Office documents and code |
 | Pane header | The terminal's address, such as `t94`, which a click copies. Chat or Terminal for an agent, and Resume or Show for its windows |
 | Surfaces | Sketch, note, review page, outline, questions. Done delivers, Pop out and Pop in move them, and Save keeps one from expiring |
+
+### Chat and links
+
+Use **Chat** in the pane header for Claude Code, Codex, Antigravity CLI (`agy`), Pi and OpenCode. In a new OpenCode session, type your first message directly in Chat. Chat follows the selected OpenCode session and offers **Open terminal** if it can't identify the conversation. Antigravity and Pi show recent text messages or the current terminal screen when no saved conversation is available. Use **Terminal** for interactive prompts, model selection and full history.
+
+Click a web link in Chat to open it. Right-click a message to see the full URL or file path and copy it. If the message contains multiple links, use the arrows to choose one. In expanded remote replies, the full file path appears below the paragraph that links to it. Click that path for its own menu. Long destinations wrap, and you can scroll to see more. For a remote terminal, Cmd-click a link on Mac or Ctrl-click on Linux to see the destination. Hover over a terminal header and choose **Links** to scan visible text. A terminal's normal right-click menu stays available.
+
+For a remote preview such as `http://localhost:3000/results`, click the preview row in Chat or Cmd-click the URL in the terminal. Herdr looks up the session’s SSH host and checks that port from your computer. If it accepts connections, choose **Open on** the named machine or **Copy remote URL**. If it cannot connect, check the server or use port forwarding. **Open original on this computer** keeps the original address for a forwarded port. A reachable port alone cannot confirm which app is listening there.
+
+To open remote files through an existing network mount, put a mapping in `~/.config/herdr-app/remote-paths.json` on the computer running Herdr. For example, if the Herdr machine is `dev`, its home is `/home/alex` and that directory is mounted at `/Volumes/alex`, use the following entry.
+
+```json
+{ "dev": { "remote": "/home/alex", "local": "/Volumes/alex" } }
+```
+
+Choose **Copy mounted path** or **Open mounted file**. Opening checks the mount and file first. HTML pages keep access to sibling assets. No server starts and no files are published.
 
 ### Reorder the sidebar
 
@@ -43,7 +72,7 @@ Run `hws place notes` or `hws place artifacts` from a workspace terminal to find
 
 ### Find scratch files
 
-In **Workspace**, look for **Scratch folder** under the workspace name. Hover over the path for the full location. Click **Open** to see the folder in Finder or your Linux file manager. **Create & open** creates a missing folder on demand. Hover over the label for the cleanup policy.
+In **Workspace**, expand **Details** to find **Scratch folder**. Throwaways show the scratch path under the name. Hover over the path for the full location. Click **Open** to see the folder in Finder or your Linux file manager. **Create & open** creates a missing folder on demand. Hover over the label for the cleanup policy.
 
 - In a kept workspace, ordinary scratch files stay until you remove them. Archiving preserves them. Unsaved drafts have their own timer.
 - An unselected, unused throwaway can close after 24 hours of inactivity. Herdr moves its remaining managed scratch files to Trash 30 days after closure. Choose **Keep** when closing to move them to Documents, or **Trash** to discard them immediately.
@@ -96,6 +125,35 @@ Viewer remembers zoom, pan and Markdown mode for each tab. Use the arrow keys to
 
 An agent runs `hws review` or `hws ask` from its own Herdr terminal. Both commands require a verified agent. Done shows the receiving terminal. If the original agent has exited or changed sessions, the work stays available through **Copy link** and **Open terminal**. If that terminal has left the tab or you selected the file with the picker, a new review opens standalone. You can keep editing after copying a link and copy a new link for the updated work.
 
+### Optional browser
+
+Run `hws browser localhost:3000` beside your dev server, or `hws browser ./page.html` for a local file. Run `hws browser` with no address to open or return to the current terminal’s browser. An agent’s **+ → Open browser** works in Terminal and Chat. Type an address in the bar when the page is blank.
+
+Choose **··· → Open in Herdr Browser** on an HTML file or web link. Outputs uses the original agent’s tab. Workspace artifacts open a separate preview in the selected Herdr tab. For pinned comments and delivery verified against the original agent, use **Review** or `hws review FILE`. The browser’s own send buttons use its own recipient selection.
+
+Herdr Workspaces uses [herdr-web-browser v1.10.1](https://github.com/MattJColes/herdr-web-browser/tree/v1.10.1) as a separate dependency. If it is missing, install Rust with Cargo, then run these commands once. Keep the checkout for the extension and desktop controls.
+
+```sh
+git clone --branch v1.10.1 --depth 1 https://github.com/MattJColes/herdr-web-browser.git ~/.local/share/herdr-web-browser/v1.10.1
+cd ~/.local/share/herdr-web-browser/v1.10.1
+cargo build --locked --release
+./target/release/herdr-web-browser install-cli
+./target/release/herdr-web-browser install-browser
+./target/release/herdr-web-browser install-desktop
+```
+
+The last command adds upstream controls, a program in Herdr’s tab menu and a shortcut if free. HWS keeps its own agent menu. The standard HWS installer leaves the browser alone.
+
+Before the first preview, add the following settings to `~/.config/herdr/plugins/config/herdr-web-browser/config.toml` on macOS or Linux. Create the folder and file if needed. These settings use a local pipe, stop Chrome when the last owned page closes and leave automatic agent setup off.
+
+```toml
+control = "pipe"
+stop_when_idle = true
+install_agents = false
+```
+
+Agents get separate tabs in a shared browser profile. Sign-ins are available to all agents using that profile. HWS never imports cookies or runs `install-agents`. From the owning terminal, use `herdr-web-browser snapshot`, `console` or `network` to inspect the page. Use `herdr-web-browser close` to close its tab. `herdr-web-browser stop` stops the browser for everyone using that profile.
+
 ### Dock a surface on macOS
 
 This experimental option needs a windowed Herdr, the updated `hws` layout and a working `/usr/bin/swift` from Xcode or its Command Line Tools. Run `hws update` from a clean installation checkout on `main`. It installs the mods and layout, replacing any local edits to their installed copies. Herdr reloads them automatically. If Herdr Surfaces was already running, save your work and quit it once so the next surface loads the updated host.
@@ -112,6 +170,7 @@ The dock positions one native window over the reserved area. It can briefly disa
 | Need | Command |
 |---|---|
 | Show a page or document for comments | `hws review FILE` |
+| Preview a web app beside the agent | `hws browser localhost:3000` with the [optional browser](#optional-browser) |
 | Show images, HTML, Markdown, PDFs or docs inside Herdr | `hws view FILE...` |
 | Let the person read or edit Markdown | `hws surface open --type note --file F --terminal $HC_TERMINAL_ID`. The file must exist |
 | Paste-ready text, such as a message or email | Write a Markdown file, then open it as a note |

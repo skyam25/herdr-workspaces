@@ -182,6 +182,27 @@ Notes and artifacts reach the note through a tidy pass. Each new or edited one a
 - A writer other than `hws` makes the place read-only to `hws`. Done refuses to land there and `hws place` creates nothing there.
 - Changing a place moves no files. It changes where new things land.
 
+## Project evidence and catch-up
+
+Use these commands inside a workspace terminal or pass `--workspace W`. Use `--json` for structured output. Connection settings and catch-up defaults belong to a kept workspace. A matching folder is a suggestion only. Moving a space never enables discovery or startup sharing.
+
+| Command | Behavior |
+|---|---|
+| `hws connect` | Returns workspace ID, file roots, exact history roots, excluded IDs and startup status. The optional manifest fields are `organizedFolders`, `historyFolders`, `historyExcluded` and `autoContext`. All start empty or off. |
+| `hws connect --folder DIR [--files on\|off] [--history on\|off]` | Set either or both independently. Files include eligible descendants. Codex history uses the exact working directory. Use `--folder DIR --disconnect` to remove both permissions for that root. Existing registrations and explicitly tracked artifacts remain. |
+| `hws connect --exclude ID` or `--include ID` | Exclude or restore a thread for folder discovery. History references have `readOnly: true` and grant no resume or delivery rights. |
+| `hws connect --startup on\|off` | Request a brief for verified agent startup through the Codex or Claude hook. The verified registration must match a live terminal, provider and folder. Ordinary Claude plugin instructions remain independent. |
+| `hws recall [--focus TEXT]` | Read selected Codex excerpts, with thread, turn or anchor, role, coverage and warnings. At most 40 threads, the last 100 messages within 256 KiB each, and eight excerpts up to 480 characters each before ellipses. Use `session read` for the original. |
+| `hws sources` | Return source versions, references, changed inputs, suggestions with line numbers, possible duplicates and warnings. Reads tracked files and connected roots on demand. Stores input baselines at `<root>/workspaces/<id>/source-links.json`. Affected status is separate from artifact status. |
+| `hws sources --file DECK --input PRD [--section TEXT]` | Record a dependency between listed files. After reviewing changes use `hws sources --ack DECK --version V` with the exact reported version. Missing inputs block acknowledgement. |
+| `hws artifact add --url URL --shared [--scope TEXT]` | Identify a shared original. Scope implies shared. Its content stays unverified. Catch-up lists its label and scope without fetching the page. |
+| `hws brief [--focus TEXT]` | Return a brief under 6,000 UTF-8 bytes with references and working note text. No transcript excerpts. HTTP links in the brief text are masked. |
+| `hws catch-up [--focus TEXT]` | Local preview. JSON adds the current note, active decisions and cards, links, sources, suggestions, duplicates and selected history. No engine launches. |
+| `hws catch-up --config` or `--save` | Inspect or save defaults under manifest `catchUp` with `tool`, `mode` and per-tool `models`. Focus is never saved. |
+| `hws catch-up --open [--space S] [--focus TEXT]` | Preflight the executable, then open one tab in a local working space in this workspace. The board is excluded. No provider fallback. The selected engine may send evidence to its provider. |
+
+For catch-up, choose `--tool codex|claude|pi|opencode`, `--mode brief|review` and an optional `--model ID`. Defaults are Codex and brief. An empty model clears an override. OpenCode uses its own model settings. Launch overrides apply once. The tab receives `HWS_CATCH_UP_WORKSPACE`, `HWS_CATCH_UP_MODE`, `HWS_CATCH_UP_FOCUS`, `HWS_CATCH_UP_TOOL`, `HWS_CATCH_UP_MODEL` and `HWS_TIDY_GUIDE`. Brief mode restricts CLI changes and permits registration. It provides no OS-level isolation. Review uses the Tidy workflow and requires fresh approval when evidence changes.
+
 ## CLI: `hws`
 
 Node 20 or newer, ESM, no runtime dependencies. Entry is `bin/hws`.
@@ -208,7 +229,7 @@ When `HC_SESSION` names a Herdr core other than `default` and `HWS_HOME` is not 
 | `hws set [--workspace W] [--name N] [--kind K] [--instructions X] [--stage S] [--home H] [--place ROLE=PATH ...] [--writer ROLE=NAME ...]` | Changes a workspace's name, instructions and stage, or a kept workspace's kind and places. `--home H` changes where a kept workspace's files live. H must exist, an empty value clears `home`, and no files move. `--name` also renames any space that carries the old name, moves no files and keeps the default place folders where they were. An empty name exits 2. An unknown role or stage exits 2. `--place ROLE=` drops the role from the manifest. A new path keeps the role's writer. `--writer` needs the role to have a manifest path, and `--writer ROLE=hws` clears it |
 | `hws tidy status [--workspace W] [--line]` | Prints how far the current note is behind the stream. See [Tidy](#tidy) |
 | `hws tidy start [--workspace W] [--pane P]` | Writes the packet and opens the pass in a terminal pane, or asks the live pass to read the packet again. See [Tidy](#tidy) |
-| `hws decision add --title X --why Y [--decided-at YYYY-MM-DD] [--cites A,B] [--replaces D-001,D-002] [--workspace W]` | Appends a decision to the log and marks what it replaces. Prints `{ id, decidedAt, title, replaces }`. Fails when another tool writes the `decisions` place, or when `--replaces` names a decision that is gone or already replaced |
+| `hws decision add --title X --why Y [--scope TEXT] [--decided-at YYYY-MM-DD] [--cites A,B] [--replaces D-001,D-002] [--workspace W]` | Appends a decision to the log and marks what it replaces. Prints `{ id, decidedAt, title, replaces }`. Fails when another tool writes the `decisions` place, or when `--replaces` names a decision that is gone or already replaced |
 | `hws decision list [--workspace W]` | Prints `{ path, writer, decisions }`, each decision `{ id, decidedAt, title, replacedBy }`. Another tool's log has no entries |
 | `hws tidy start --here [--workspace W]` | Writes a fresh packet for the agent in this terminal to work from and prints its path. Records no pass, so it opens no terminal and `hws tidy stop` has nothing to end. Fails when another terminal runs a pass |
 | `hws tidy apply --file PROPOSAL [--skip current,decisions,demote,artifacts,cards] [--workspace W]` | Applies an accepted proposal, stamps `current` and clears `tidy`. See [Tidy](#tidy) |
@@ -229,7 +250,7 @@ When `HC_SESSION` names a Herdr core other than `default` and `HWS_HOME` is not 
 | `hws agent remove --session S [--workspace W]` | Takes a session out of what the workspace counts, by setting `dropped` on its entry. S is an id or the start of one. `hws agents`, freshness, the tidy packet and `hws session` then leave it out, and its transcript stays where it is. Fails on a session the workspace does not count. Prints `{ workspace, session, dropped }` |
 | `hws search [WORDS...] [--workspace W]` | Returns `{workspace,items}` with up to 30 matching task, decision, artifact and session records followed by up to 30 matching conversation turns. Without words, shows recent records without reading turns. An item carries kind, id, title, detail and date when available. Session hits include tool, turn number when applicable and up to three linked task or artifact titles. Searches tracked metadata and conversation text on demand |
 | `hws session read SESSION [--tool claude\|codex] [--workspace W] [--turns LIST] [--tools]` | Reads a workspace session by exact id or unique prefix. Use `--tool` to disambiguate providers. A turn groups one prompt and its replies. `--turns` takes positive numbers or ranges such as `1,4-6`. Invalid ranges exit 2. Returns `{session,tool,workspace,title,transcript,count,turns:[{n,at,prompt,reply,wrote,tools}]}`. The text view labels each speaker and shows local time. Claude includes written paths and optional tool summaries under `--tools`. Codex reads message text only. Unknown, ambiguous or missing transcripts fail |
-| `hws session search WORDS... [--workspace W]` | Matches every word across a prompt and reply, ignoring case. Leaves out Tidy, dropped sessions and sessions outside this workspace even in the same folder. Returns `{workspace,query,matches:[{session,tool,title,turn,at,role,snippet}],more}`, newest turn first, at most 30. The side with most matches supplies the snippet, with ties going to the user. No words exits 2. Codex requires a unique local rollout in `sessions` or `archived_sessions` under the Codex home, with a matching session header. Search skips missing or ambiguous transcripts |
+| `hws session search WORDS... [--workspace W]` | Matches every word across a prompt and reply, ignoring case. Includes registered sessions and read-only matches from explicitly connected Codex folders. Leaves out Tidy and dropped sessions. Returns `{workspace,query,matches:[{session,tool,title,turn,at,role,snippet}],more}`, newest turn first, at most 30. The side with most matches supplies the snippet, with ties going to the user. No words exits 2. Codex requires a unique local rollout in `sessions` or `archived_sessions` under the Codex home, with a matching session header. Search skips missing or ambiguous transcripts |
 | `hws artifact changes ROUND [--workspace W]` | Compares a saved feedback round's source copy with the same tracked file on disk. Returns `{id,changed,diff,truncated}` with a unified diff up to 24,000 characters. Missing sources, modified comparison copies and untracked files fail |
 | `hws outputs --terminals T1,T2` | Read-only. Prints `{ agents }`, one `{ terminal, session, folder, file, outputs }` per terminal in the order given. See Outputs under Right panel |
 | `hws output add --title T (--path P \| --url U) [--status drafting\|ready]` | Declares a deliverable in the calling agent's outputs file, as Agent Brief's `declare_output` does. In a kept workspace it also tracks the file or link as an artifact. See [Declaring an output](#declaring-an-output) |
@@ -239,6 +260,7 @@ When `HC_SESSION` names a Herdr core other than `default` and `HWS_HOME` is not 
 | `hws surface open --type board (--artifact A \| --file F) [--title X] [--terminal T [--beside-pane P --space S] \| --standalone] [--in-pane \| --window]` | Reopens a finished sketch on a board. A is a board artifact in an open workspace, and F is an `.excalidraw` file. F inside a board artifact's bundle reopens that artifact. The surface lives in the artifact's workspace, else the caller's, tied to T as any surface is, and records `reopens` and `file`. The title defaults to the artifact's title, else the file name without `.excalidraw`. See [Reopened sketches](#reopened-sketches) |
 | `hws review FILE\|ARTIFACT [--title X] [--terminal T] [--in-pane \| --window]` | Opens an `.html` or `.md` file in a review window tied to T, default `$HC_TERMINAL_ID`. Use `--in-pane` to split beside T. ARTIFACT is the id of a `file` artifact or of a feedback round. A kept workspace first tracks an untracked file where it sits, as `--in-place` does, except an `.outline.md` or `.feedback.md` file, which is never tracked. An `.outline.md` file opens in Write's outline view. Prints the surface with `file` and `artifact`, the tracking artifact's id or null. A recipient conflict returns a warning. An active note requires Switch to Review. Only a matching review tells the agent to end the turn. Requires a verified agent |
 | `hws view FILE... [--terminal T] [--in-pane \| --window] [--raw]` | Opens one or more local files inside Herdr. `.html`/`.htm` files open in the interactive page review surface (unless `--raw`), glued to T (default `$HC_TERMINAL_ID`) or standalone when no terminal is present, in a window unless `--in-pane` is given. Images, Markdown, PDFs, Office docs and text/code files open in the reusable tabbed `hws-view` pane beside T (or the focused pane), adding tabs to an already-open `hws-view` pane in that tab. Prints `{files, pages, viewer}` |
+| `hws browser [URL\|FILE] [--terminal T [--chat-tab TAB] \| --standalone]` | Opens or focuses the [optional browser](GUIDE.md#optional-browser) beside T (default `$HC_TERMINAL_ID`). Without a terminal or with `--standalone`, uses the focused local pane. Accepts HTTP(S) without embedded credentials, loopback addresses with optional ports and existing local HTML files. No argument preserves the current page. JSON returns `{pane, tab, terminal, owner, url, reused}` |
 | `hws ask [--title X] [--file Q.json] [--terminal T] [--in-pane \| --window]` | Opens a questions window tied to T, default `$HC_TERMINAL_ID`. Use `--in-pane` to split beside T. Reads the round from `--file`, else from stdin. The title defaults to `Questions`. A bad round exits 2 and names the field. Prints the surface with `asked`, `kept` and `dropped`, and text that tells the agent to end the turn and says how many answers stayed and left. See [Questions](#questions). Requires a verified agent |
 | `hws surface mode --id S --to note\|page` | Internal command for the Markdown editor. After saving pending edits, changes how Done files the work in place, keeping the draft, host and recipient |
 | `hws surface focus --id S` | Shows the surface's owning terminal, or its chat pane when flipped, and brings Herdr forward. Fails when that terminal has ended |
@@ -572,7 +594,7 @@ Counted on read against `current.covers`.
 
 | Source | Behind when |
 |---|---|
-| Sessions | A session in `agents` has a transcript modified after `sessionsThrough`. Sessions with role `tidy` and sessions with no transcript are left out |
+| Sessions | A registered or discovered session is new or changed against `sessionVersions` (provider, id, modified time). Older coverage uses `sessionsThrough` for Claude and includes Codex on the first pass. The reviewer is excluded from its own packet. Missing or ambiguous evidence can produce warnings |
 | Artifacts | `createdAt` is after `artifactsThrough`, or the file changed after it, which sets `editedAt`. An artifact with a `role` is left out, which covers tidy reviews and feedback rounds |
 | Commits | In `git log covers.commit..HEAD` in the workspace folder, limited to `home` when the workspace has one of its own. With no `covers.commit`, every commit since the workspace's `createdAt`. A commit is left out when each of its files sits under the `scratch`, `current`, `decisions` or `history` place or belongs to a tracked artifact, because the artifact already counts |
 | Cards | A Done card on the workspace's task list that is not archived |
@@ -633,6 +655,7 @@ Prints `{ terminal, started, packet }`.
 {
   "version": 1,
   "workspace": "sp...",
+  "revision": "packet digest",
   "folder": "/abs/folder",
   "stage": "discovery, deciding, building, settled or null",
   "places": { "current": "/abs/CURRENT.md", "artifacts": "/abs/...", "scratch": "/abs/...", "decisions": null, "history": null, "meetings": null },
@@ -670,6 +693,7 @@ The tidy agent writes `proposal.json` beside the packet.
   "version": 1,
   "workspace": "sp...",
   "packet": "/abs/packet.json",
+  "revision": "copy the packet revision exactly",
   "summary": "One paragraph for the person",
   "current": "Full text of the new current note",
   "decisions": [{ "title": "Email receipts use HTML", "why": "PDFs fail on older phones", "decidedAt": "2026-11-08", "cites": ["card:t1"], "replaces": ["D-001"] }],
@@ -682,7 +706,8 @@ The tidy agent writes `proposal.json` beside the packet.
 | Field | Rule |
 |---|---|
 | `version` | 1 |
-| `workspace`, `packet`, `summary`, `current` | Text. `packet` is not empty |
+| `workspace`, `packet`, `summary`, `current` | Text. Use the canonical packet path. |
+| `revision` | Required. Copy the revision of the reviewed packet. Older proposals must be regenerated and reviewed. |
 | `decisions[]` | Optional. `title` and `why` are text. `decidedAt` is `YYYY-MM-DD`. `cites` and `replaces` are optional arrays of text |
 | `demote[]` | `path` is absolute or relative to the workspace folder. `to` is `history` or `trash`. `reason` is optional text |
 | `artifacts[]` | `id` and a `status` from the three. `supersedes` is an id, null, or absent to leave it unchanged |
@@ -696,7 +721,9 @@ W defaults to the proposal's `workspace`, and the two must match. The tidy agent
 
 Every check runs before the first write. Apply exits 1 and changes nothing when any of these holds.
 
-- The packet's `workspace` is not W.
+- The packet belongs to another workspace, has changed, or has been consumed by apply or stop. Each new packet has a nonce and revision even when its path is reused.
+- Reviewed inputs such as decisions, tasks, connected source versions or a cited conversation changed. The packet contains input fingerprints, source evidence, warnings and open card details.
+- A replacement crosses decision scopes or repeats an already replaced decision. Scope is optional single-line text of up to 160 characters on direct and proposed decisions.
 - The `current` place resolves to a path other than the packet's `current.path`.
 - The note's sha256 differs from the packet's `current.hash`. A null hash requires the note to still be missing.
 - `current` is not skipped and another writer owns the `current` place.
@@ -716,7 +743,7 @@ Then, for each part not skipped:
 
 Apply then adds an entry to `updates.md`, whatever was skipped.
 
-Last, apply sets `current.tidiedAt` to now and `current.covers` to the packet's `cutoff`, and clears `tidy`, whatever was skipped.
+Apply clears `tidy` and consumes the revision. When writing the current note it sets `current.tidiedAt` to now and `current.covers` to the packet's `cutoff`. Skipping current preserves prior coverage. A filesystem failure during a multi-file apply can leave partial changes.
 
 ```json
 {
@@ -1096,11 +1123,13 @@ The move dialog is `hws-panel` with `{"view":"move-space","id":S,"name":N,"folde
 
 The `spaces` block runs `hws-spaces`, a copy of Herdr's `spaces`.
 
+Herdr can open a local space before `hws` saves its workspace. For New workspace, Throwaway, Add space, Add tasks, Restore and Reopen, the launcher and panel use `shared("hws.workspace.opening")` to keep the new row out of Other spaces during that gap. Each request records the local ids already present and the requested name when specified. On success it switches to the new ids returned by `hws`. The Workspaces block immediately reads `hws list`, publishes membership before loading archived rows or status details, and clears confirmed requests. An older response cannot replace newer membership. A failed command releases its request. Each phase expires after ten seconds if interrupted.
+
 | Item | Behaviour |
 |---|---|
-| Hidden | Local spaces whose ids are in `hws.workspace.spaces`. Remote spaces always show |
-| Unset key | Hides nothing |
-| Heading | `Other spaces` while a space is hidden, else `Spaces` |
+| Hidden | Local spaces in `hws.workspace.spaces` or being opened for a workspace. Remote spaces always show |
+| Unset keys | Hide nothing |
+| Heading | `Other spaces` while a local space has confirmed membership, else `Spaces` |
 | Every local space hidden | The heading and + remain |
 | Drag, worktree order, rail numbers | Count hidden spaces too, matching `space.move` and `space.select:N` |
 | Worktree whose checkout is hidden | Shows as a plain row |
@@ -1135,7 +1164,19 @@ Timed reloads skip their turn while `window().visible` is false, and the next tu
 
 A task label (`herdr.task` or `hws.todo`) identifies the first launch brief at the beginning of the log. For `hws.todo`, the generated worker text and a title must also match. The title previews the expandable brief. A contiguous sequence of at least three progress and completed tool rows, including at least one update, can fold immediately before a final answer. Codex supplies message phases. Claude uses explicit `tool_use` and `end_turn` stop reasons. Marked failures, open calls, helper steps, questions, missing phases, artifacts and other message types break a sequence. Find shows the source messages. This changes rendering only.
 
-The `hws` layout uses the `hws-pane` header. Claude Code and Codex panes get a Chat | Terminal switch.
+The `hws` layout uses the `hws-pane` header. Claude Code, Codex, Antigravity CLI, Pi and OpenCode panes get a Chat | Terminal switch.
+
+Antigravity, Pi and OpenCode use a read-only Python 3 snapshot on the agent's machine. Chat displays up to 200 recent messages within 512,000 bytes of text. Antigravity uses the CLI's open presence lock and saved text steps. Pi follows the current branch of the selected JSONL session, scanning up to 8 MiB from its tail. Both show the current terminal screen when no conversation can be read.
+
+OpenCode's idle home screen opens an empty Chat with the composer ready. Chat matches the root OpenCode status title to a unique `ses_` record in `hc get --json` and reads that top-level session in the same directory from SQLite, including the [session_v2 schema](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/session/sql.ts). The reported session takes priority over launch arguments. With no session records, Chat checks `-s` or `--session`. Without a selector, Pi and OpenCode require a unique candidate for the folder since launch with no detected peer in that folder.
+
+OpenCode refreshes the list only when the visible messages change. Chat keeps the last successful snapshot through two failed reads if the reported session ID, foreground PID and directory still match. If the failure persists or OpenCode records are ambiguous, Chat offers Open terminal. Sends recheck the foreground PID and agent, and for OpenCode the reported session. Model selection, rewind and fork stay in the terminal.
+
+Right-clicking a message passes the row text and its machine and working directory to `hws-links`. The virtual list identifies the row, so the menu offers all destinations in it. Expanded remote replies show named file destinations in individual rows after their Markdown paragraph. A path row opens the menu for that exact target. URL and path previews wrap independently of the original clipboard value. The layout tries `hws-view` then `hws-links` for terminal links. The latter handles remote file and HTTP(S) destinations. The header's **Links** reads the named terminal's visible screen only on request. The [mount configuration](GUIDE.md#chat-and-links) maps machine names to absolute `remote` and `local` roots. Open requires a mounted local root, a regular file, a supported extension and no symlink or traversal. HTTP(S) opens in the local browser.
+
+For a remote HTTP(S) preview on `localhost`, IPv4 loopback, `0.0.0.0`, `[::]` or `[::1]`, the menu resolves the selected machine using `hc machine ls --json` and `ssh -G`. It skips custom transports and proxy routes. A single TCP connection checks the selected port from this computer on selection or retry. The check sends no HTTP request or URL data. A reachable destination offers remote Open and Copy actions with only the host replaced. The original URL remains available for forwarded ports. A failed check offers guidance and retry. Ordinary web links, local sessions and file paths skip this check.
+
+Chat looks for the rollout held open by the Codex process or its children first. When a shared daemon owns the file, Chat queries Codex's state database on the agent's machine. With Python 3 and its SQLite module, it checks for a recent Codex registration matching the terminal and foreground PID. A registered session can predate the process. Without a registration, a shared folder or multiple candidate threads require a unique top-level thread name matching the terminal title in that folder. The thread must have started between two seconds before and five seconds after process launch. Chat leaves ambiguous matches unopened. On hosts with only the SQLite command, the fallback still requires one Codex process in the folder and a single candidate since launch.
 
 On macOS, the focused local terminal shows “⌘-click .html to open in browser” in the header’s spare space. The hint is static and does not read terminal output.
 
@@ -1204,6 +1245,8 @@ Viewer keeps up to six loaded previews per pane. Other tabs stay listed and relo
 
 For Chat, `hws view` uses the `herdr.tab` label or the agent's recorded tab. If the specified terminal or its tab cannot be located, the command fails. A CLI request for an existing Viewer names both its tab and pane so a replacement pane ignores the old request.
 
+`hws browser` uses the same terminal placement. For parked terminals, the menus can supply `--chat-tab` if `herdr.tab` is absent. The live `herdr.chat` label supplies the pane. Browser finds `herdr-web-browser` in `~/.local/bin`, then on PATH. `HWS_WEB_BROWSER` overrides the executable path. It navigates with `--owner OWNER open URL` and splits to the right with `--owner OWNER view`. Reuse requires a live matching view in the same tab. The owner is the terminal address or, for standalone previews, `hws:TAB` with `--close-on-exit`. Previews create no surface or artifact and do not send feedback.
+
 ### Agent order
 
 The Agents sort menu offers Priority (default), Grouped by space and Manual by space. Manual sets `agents.sort` to `manual`. Dragging an unpinned top-level agent onto another in its space moves the row and its children to that position. Pinned agents remain first. Grouped by space uses tab order regardless of manual sorting.
@@ -1226,12 +1269,12 @@ Each section is a function in `mods/hws-panel/sections.js` that takes `{ t, host
 
 | Workspace | Sections, top to bottom |
 |---|---|
-| Reading a document | Back, its title, Show in Finder and the rendered text, in place of every other section. History rows, and Open note with no agent, open here |
+| Reading a document | Back, its title, Show in Finder for local files and the rendered text, in place of every other section. History rows, and Open note with no agent, open here |
 | Kept | Header, Notes when present, Artifacts, Open now, Related work, Current note, Not in the note yet, Agents, History, Where files go. A selected Related work detail moves to the top of the body |
 | Throwaway | Header, Record, Open now once something is open |
-| Plain space | A dim Not in a workspace title, a sentence naming the workspaces that hold its folder or saying none does, Add this space to NAME for up to three candidates, filled when there is exactly one, then Make this space a workspace… |
+| Plain space | Up to three suggestions, each showing its name and path once. Open switches to an available working space on this machine, skipping the board. Only a single match gets a filled Open button. Add this space and Create workspace here… stay secondary. |
 
-The header puts the name, stage, paths, instructions and search in one group, and the freshness line and Tasks line in a second group below a small gap. Every secondary control is the same small button, and Tidy is the only filled one. Section titles are small dim labels, so they never read as the note's own headings.
+The kept workspace header shows its name, stage and menu, then freshness and note actions. Search…, Local preview and Catch me up… share a row. A Tasks row appears only with a board. Details starts collapsed beside the project path and Folders… and resets on space change. Tidy is the only filled header action. Throwaways keep their scratch, instructions and search controls visible.
 
 Reads, on each `hws list` refresh:
 
@@ -1248,18 +1291,22 @@ Reads, on each `hws list` refresh:
 |---|---|
 | Stage button | A small button that opens a menu of discovery, deciding, building and settled, which runs `hws set --workspace W --stage S`. Reads Set stage with no stage. A throwaway shows a dim Throwaway label in its place, which does nothing |
 | `···` beside the name | Opens the workspace menu with Rename and Archive, or Rename and Close for a throwaway. Each asks first in a dialog |
+| Local preview | Opens a local reader with coverage, changed inputs, decisions, proposed changes, excerpts and sources. No agent launch |
+| Folders… | Files and Codex history show independent On or Off states per folder. Startup sharing applies to the workspace. Each change saves immediately and the dialog stays open. Disconnecting both keeps the row available until Done |
+| Catch me up… | Shows mode, focus, current engine and provider disclosure. Agent settings… reveals engine and model choices. Save defaults excludes focus and keeps the dialog open. Start briefing or Start review opens the selected agent |
+| Details | Reveals project and scratch paths, instructions and optional task setup for a kept workspace |
 | Instructions… | Beside the first line of the instructions. Reads Add instructions… when empty. Opens the instructions dialog |
-| Header path | Under the name. The folder with `~`, truncated in the middle so its last folder stays visible. With a separate home, two lines, `Runs in F` and `Files in H`, each truncated once in the middle |
+| Header path | Beside Details when collapsed. The folder with `~`, truncated in the middle so its last folder stays visible. With a separate home, two lines, `Runs in F` and `Files in H`, each truncated once in the middle |
 | Scratch folder | Shows the path with `~`. Hover over the path for its full name or the label for retention. Open runs `open` on macOS or `xdg-open` on Linux. For a missing writable folder in a kept workspace, Create & open runs `hws place scratch --workspace W` and opens the returned path. No action for an unavailable path |
 | Review… beside Scratch folder | Runs the read-only [scratch review](#scratch-review) on demand. Groups show counts and sizes. Open a group for reasons and modification ages, 25 files at a time. Select a file to reveal it. Refresh rescans and Back returns to the panel |
 | Section headings | Notes and Artifacts show counts including superseded items. Each list previews its five newest current or draft items, with separate controls for more items and superseded work. Notes, Artifacts, Current note and Not in the note yet fold independently. Changing spaces resets these choices |
 | Freshness ring and sentence | Ring from `landed.total`: fresh at zero, behind up to five, stale above. Exploring alone never moves it. The sentence is `line`, or the same sentence built locally when `line` is null. With no `tidiedAt`, a dim unwritten ring |
-| Open note | Enabled once the current note is written. `hws surface open --type note --file <places.current> --terminal T`. With no T, reads the note in the panel |
+| Open note | Appears once the current note is written. `hws surface open --type note --file <places.current> --terminal T`. With no T, reads the note in the panel |
 | Tidy, or Tidy again with a live pass | The header's one filled button, beside the sentence. `hws tidy start --workspace W --pane <this panel's pane>` |
 | Tasks line | Under the freshness line for a kept workspace with a Board. `N to do · N in progress · N waiting on you`, zeros left out, or Nothing open. Shows Tasks the way the `[card:ID]` chip does, without opening a card |
-| Add tasks | With no Board, beside No task list yet. Runs `hws board add --workspace W`, then shows Tasks |
-| Add this space to NAME | On a plain space. Runs `hws space move --space S --workspace W`, then reloads |
-| Make this space a workspace… | On a plain space. Opens the workspace form with the space, as the move dialog's last row does |
+| Add tasks | Inside Details when there is no Board. Runs `hws board add --workspace W`, then shows Tasks |
+| Add this space | On a plain space. Runs `hws space move --space S --workspace W`, then reloads |
+| Create workspace here… | On a plain space. Opens the workspace form with the space, as the move dialog's last row does |
 | History rows | Decision log and Updates read in the panel |
 | Current note | The first 24 non-blank lines of the note, and a button that shows the rest in place. Each cite becomes a chip. The note's own `# Current` title is left out. With no note, says what the note is and where Tidy writes it |
 | `[card:ID]` chip | Shows the Board, then opens `hws-work` with `{view:"todo",space,id}` as a dialog |
@@ -1316,6 +1363,7 @@ A popup that the pane header and the chat composer open at the pointer.
 | Review last reply | `lastReply` is set | Writes a Markdown copy under Herdr's `data/hws-actions` and opens a page review addressed to the same agent. The copy stays there after Done |
 | Write a note from last reply | `lastReply` is set | Writes the reply to a file, then opens it with `--type note --file F` |
 | Review a page… | Always | macOS file chooser, then `--type page --file F` |
+| Open browser | Always | `hws browser --terminal T`, with a tab hint in Chat |
 | Attach file… | `chat` is true | `setShared("hws-chat.attach", { pane, at })` |
 | Tasks | Always | Opens the Board tab |
 | Outputs | Always | Selects `outputs` in `panel-body` and shows `panel` |
@@ -1419,6 +1467,7 @@ Outputs lists each agent's outputs under the agent's Herdr title or its folder's
 | Action | Shown for | Does |
 |---|---|---|
 | Review | `.html`, `.htm`, `.md`, `.markdown` and `.mdx` | Opens a page for feedback. A normal Markdown row click opens Viewer |
+| Open in Herdr Browser | Local HTML files and HTTP(S) links | Opens the preview for the output’s agent and shows its pane. The same action under Workspace → Artifacts uses `--standalone` |
 | Open as note | `.md` and `.markdown` | `hws surface open --type note --file F --terminal T`, with `--beside-pane` and `--space` for a flipped agent |
 | Copy path | Files | Copies the absolute path with `pbcopy`. On Linux it uses `wl-copy` under Wayland when installed, and `xclip` otherwise |
 | Copy link | Links | Copies the link |

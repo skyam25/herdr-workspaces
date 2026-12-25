@@ -5,7 +5,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { window, layout, focused, props, theme, closeOverlay, exec, appHome, writeTextFile, shared, setShared, run } from "herdr";
+import { window, layout, focused, panes, props, theme, closeOverlay, exec, appHome, writeTextFile, shared, setShared, run } from "herdr";
 import { hws, submitDialog, problemLine } from "./hws.js";
 import { openBoard } from "./board.js";
 
@@ -62,6 +62,12 @@ export default class Actions extends View {
 
   openSurface(type, extra = []) {
     return hws(["surface", "open", "--type", type, ...extra, ...this.owner()]);
+  }
+
+  openBrowser() {
+    const { terminal, chat, pane } = props();
+    const tab = chat && panes().find((p) => p.pane === pane)?.tab;
+    return hws(["browser", "--terminal", terminal, ...(tab ? ["--chat-tab", tab] : [])]);
   }
 
   async fromReply(text, type) {
@@ -138,6 +144,7 @@ export default class Actions extends View {
         { id: "review-reply", name: "Review last reply", icon: "review", work: () => this.fromReply(p.lastReply, "page") },
       ] : []),
       { id: "review", name: "Review a page…", icon: "review", work: () => this.reviewPage() },
+      { id: "browser", name: "Open browser", icon: "browser", work: () => this.openBrowser() },
       ...(p.chat ? [{ id: "attach", name: "Attach file…", icon: "attach", work: () => setShared("hws-chat.attach", { pane: p.pane, at: Date.now() }) }] : []),
       { id: "tasks", name: "Tasks", icon: "tasks", divided: true, work: openBoard },
       { id: "outputs", name: "Outputs", icon: "outputs", work: () => showPanel("outputs") },

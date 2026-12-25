@@ -14,6 +14,7 @@ const REPLACED_BY = /^Replaced by (D-\d+)\.$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const oneLine = (text) => String(text).replace(/\s+/g, ' ').trim();
+const scopeOf = ({ scope }) => scope ? { scope: oneLine(scope) } : {};
 
 function localDate(ms = Date.now()) {
   const date = new Date(ms);
@@ -30,9 +31,16 @@ export function decisionLog(manifest) {
 
 function parseLog(text, details = false) {
   const entries = [];
+  let metadata = false;
   for (const line of text.split('\n')) {
     const heading = HEADING.exec(line);
-    if (heading) entries.push({ id: heading[1], decidedAt: heading[2], title: heading[3], replacedBy: null });
+    if (heading) {
+      entries.push({ id: heading[1], decidedAt: heading[2], title: heading[3], replacedBy: null });
+      metadata = true;
+    } else if (metadata && line && !REPLACED_BY.test(line)) {
+      if (line.startsWith('Scope: ')) entries.at(-1).scope = line.slice(7);
+      metadata = false;
+    }
     if (details && entries.length && !heading) {
       const entry = entries.at(-1);
       entry.body = (entry.body ?? '') + line + '\n';
@@ -61,6 +69,9 @@ export function checkDecisionShape(item, index) {
   if (!item || typeof item !== 'object') throw badDecision(field, 'must be an object');
   if (typeof item.title !== 'string' || !item.title.trim()) throw badDecision(`${field}.title`, 'must be text');
   if (typeof item.why !== 'string' || !item.why.trim()) throw badDecision(`${field}.why`, 'must be text');
+  if (item.scope !== undefined && (typeof item.scope !== 'string' || !item.scope.trim() || /[\x00-\x1f\x7f]/.test(item.scope) || item.scope.length > 160)) {
+    throw badDecision(`${field}.scope`, 'must be a single line of 1–160 characters');
+  }
   if (typeof item.decidedAt !== 'string' || !DATE.test(item.decidedAt) || Number.isNaN(Date.parse(item.decidedAt))) {
     throw badDecision(`${field}.decidedAt`, 'must be a YYYY-MM-DD date');
   }
@@ -76,10 +87,18 @@ export function planDecisions(manifest, items) {
   if (items.length === 0) return [];
   writablePlace(manifest, 'decisions');
   const known = parseLog(readLogText(decisionLog(manifest).path));
-  for (const id of items.flatMap((item) => item.replaces ?? [])) {
-    const entry = known.find((candidate) => candidate.id === id);
-    if (!entry) throw new HwsError(`no decision ${id} in ${manifest.name}'s log`);
-    if (entry.replacedBy) throw new HwsError(`decision ${id} was already replaced by ${entry.replacedBy}`);
+  const replacements = new Set();
+  for (const item of items) {
+    for (const id of item.replaces ?? []) {
+      const entry = known.find((candidate) => candidate.id === id);
+      if (!entry) throw new HwsError(`no decision ${id} in ${manifest.name}'s log`);
+      if (entry.replacedBy) throw new HwsError(`decision ${id} was already replaced by ${entry.replacedBy}`);
+      if (entry.scope && item.scope && oneLine(item.scope).toLowerCase() !== entry.scope.toLowerCase()) {
+        throw new HwsError(`decision ${id} applies to ${entry.scope}, outside the proposed scope ${item.scope}`);
+      }
+      if (replacements.has(id)) throw new HwsError(`decision ${id} cannot be replaced twice in one proposal`);
+      replacements.add(id);
+    }
   }
   return items;
 }
@@ -91,6 +110,7 @@ function nextNumber(entries) {
 function entryText(id, item) {
   const replaces = item.replaces ?? [];
   const lines = [`## ${id} · ${item.decidedAt} · ${oneLine(item.title)}`, ''];
+  if (item.scope) lines.push(`Scope: ${oneLine(item.scope)}`, '');
   if (replaces.length > 0) lines.push(`Replaces ${replaces.join(', ')}.`, '');
   lines.push(item.why.trim(), '');
   if (item.cites?.length) lines.push(item.cites.map((cite) => `[${cite}]`).join(' '), '');
@@ -118,7 +138,7 @@ export function recordDecisions(manifest, items) {
       number += 1;
       for (const old of item.replaces ?? []) text = markReplaced(text, old, id);
       text = `${text.replace(/\n*$/, '\n\n')}${entryText(id, item)}`;
-      added.push({ id, decidedAt: item.decidedAt, title: oneLine(item.title), replaces: item.replaces ?? [] });
+      added.push({ id, decidedAt: item.decidedAt, title: oneLine(item.title), ...scopeOf(item), replaces: item.replaces ?? [] });
     }
     writeTextAtomic(path, text);
     return added;
@@ -135,18 +155,21 @@ export function decisionAdd(flags) {
   const manifest = keptWorkspace(flags);
   const item = {
     title: requireFlag(flags, 'title'),
+    scope: flags.scope,
     why: requireFlag(flags, 'why'),
     decidedAt: flags['decided-at'] ?? localDate(),
     cites: splitList(flags.cites),
     replaces: splitList(flags.replaces),
   };
   checkDecisionShape(item, 0);
-  const [added] = recordDecisions(manifest, planDecisions(manifest, [item]));
+  // Serialize validation with both other direct replacements and Tidy apply.
+  const [added] = withLock(`tidy-${encodeURIComponent(manifest.id)}`, () =>
+    recordDecisions(manifest, planDecisions(manifest, [item])));
   return { data: added, text: `logged ${added.id}: ${added.title}` };
 }
 
 export function decisionList(flags) {
   const result = readDecisions(keptWorkspace(flags));
-  const text = result.decisions.map(({ id, decidedAt, title, replacedBy }) => `${id} ${decidedAt} ${title}${replacedBy ? ` (replaced by ${replacedBy})` : ''}`).join('\n');
+  const text = result.decisions.map(({ id, decidedAt, title, scope, replacedBy }) => `${id} ${decidedAt} ${scope ? '[' + scope + '] ' : ''}${title}${replacedBy ? ` (replaced by ${replacedBy})` : ''}`).join('\n');
   return { data: result, text };
 }

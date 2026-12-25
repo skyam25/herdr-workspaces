@@ -39,7 +39,7 @@ export async function search(flags, args) {
     const ref = 'session:' + hit.tool + ':' + hit.session;
     const related = entries.get(ref)?.related.map(edge => entries.get(edge.ref)).filter(n => /^(card|artifact):/.test(n?.ref)).slice(0, 3).map(n => n.title);
     return { kind: 'session', id: hit.session, tool: hit.tool, turn: hit.turn, at: hit.at,
-      title: hit.title || hit.session, detail: hit.snippet, preview: hit.preview, related };
+      title: hit.title || hit.session, detail: hit.snippet, preview: hit.preview, related, ...(hit.readOnly ? { readOnly: true } : {}) };
   });
   const items = [...records.sort((a,b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 30), ...turns];
   const text = items.map(r => [r.kind, r.tool, r.id, r.title, r.detail].filter(Boolean).join(' · ')).join('\n');

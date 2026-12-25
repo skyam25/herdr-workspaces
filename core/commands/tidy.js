@@ -1,11 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync } from 'node:fs';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
 import { agentTranscript, workspaceAgents } from '../agents.js';
 import { freeName, isInside, isTrackedWork, moveDir, realOf } from '../artifacts.js';
+import { codexMetadata } from '../codex-turns.js';
+import { discoverHistory } from '../history.js';
 import { HwsError, UsageError } from '../errors.js';
 import { act, findTerminal, isTerminalAlive, keepingSelection, killTerminal, listLive, sendText } from '../herdr.js';
 import { withLock } from '../lock.js';
@@ -13,6 +15,7 @@ import { TIDY_ROLE, updateManifest, writeJsonAtomic, writeTextAtomic } from '../
 import { STANDALONE, workspaceDir } from '../paths.js';
 import { ROLES, allPlaces, hasOwnHome, homeOf, isForeign, isKept, placeOf, writablePlace } from '../places.js';
 import { scanWorkspace } from '../scan.js';
+import { sourceReport } from '../sources.js';
 import { locateTerminal, requireFlag, resolveWorkspace, spaceOfTerminal, splitList, workspaceByRef } from '../resolve.js';
 import { agentArgv } from '../agent-tools.js';
 import { agentModels } from '../settings.js';
@@ -109,18 +112,43 @@ export function sessionTitle(path) {
   return (aiTitle ?? fallback)?.slice(0, TITLE_CHARS) ?? null;
 }
 
-function trackedSessions(manifest) {
-  return workspaceAgents(manifest)
-    .filter((item) => item.role !== TIDY_ROLE && item.tool !== 'codex')
-    .map((item) => ({ id: item.session, transcript: agentTranscript(manifest, item) }))
-    .map((item) => ({ ...item, modifiedAt: modifiedAt(item.transcript) }))
-    .filter((item) => item.modifiedAt !== null);
+const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const sessionVersion = ({ tool, id, modifiedAt }) => digest([tool ?? 'claude', id, modifiedAt]);
+
+// Use the same provider-specific checks as session reads. A registered ID
+// and a folder-history reference both point to evidence, never a recipient.
+function sessionEvidence(manifest, reviewer) {
+  const agents = workspaceAgents(manifest).filter(a => a.role !== TIDY_ROLE);
+  const metadata = codexMetadata(agents);
+  const { sessions: historical, warnings } = discoverHistory(manifest);
+  const items = [];
+  for (const a of [...agents, ...historical]) {
+    const id = a.session;
+    if (id === reviewer?.id && (a.tool ?? 'claude') === reviewer.tool) continue;
+    if (a.tool === 'codex') {
+      const details = a.source === 'history'
+        ? { transcript: a.transcript, title: a.title, modifiedAt: a.activeAt, source: 'history' }
+        : metadata.get(id);
+      if (details) items.push({ id, tool: 'codex', ...details });
+      else warnings.push(`Codex session ${id} has no unique verified transcript.`);
+    } else {
+      const transcript = agentTranscript(manifest, a);
+      const time = modifiedAt(transcript);
+      if (time !== null) items.push({ id, transcript, modifiedAt: time });
+      else warnings.push(`Claude session ${id} has no available transcript.`);
+    }
+  }
+  return { items, warnings };
 }
 
-function sessionsSince(manifest, through) {
-  return trackedSessions(manifest)
-    .filter((item) => through == null || item.modifiedAt > through)
-    .map((item) => ({ ...item, title: sessionTitle(item.transcript) }));
+// A newly connected historical thread may predate the old wall-clock cutoff.
+// Keep fingerprints rather than importing thread IDs or text into the manifest.
+function sessionsSince(items, covers) {
+  const covered = covers?.sessionVersions && new Set(covers.sessionVersions);
+  return items
+    .filter(item => covered ? !covered.has(sessionVersion(item))
+      : item.tool === 'codex' || covers?.sessionsThrough == null || item.modifiedAt > covers.sessionsThrough)
+    .map(item => item.tool === 'codex' ? item : { ...item, title: sessionTitle(item.transcript) });
 }
 
 // An artifact counts once when it is created and again each time its file changes.
@@ -141,7 +169,10 @@ function artifactsSince(manifest, through) {
 function liveArtifacts(manifest) {
   return manifest.artifacts
     .filter((item) => isTrackedWork(item) && item.status !== 'superseded')
-    .map(({ id, type, title, path, status, createdAt }) => ({ id, type: type ?? null, title: title ?? null, path, status: status ?? 'current', createdAt: createdAt ?? null, modifiedAt: modifiedAt(path) }));
+    .map(({ id, type, title, path, status, createdAt, shared, scope }) => ({
+      id, type: type ?? null, title: title ?? null, path, status: status ?? 'current', createdAt: createdAt ?? null,
+      modifiedAt: modifiedAt(path), ...(shared ? { shared } : {}), ...(scope ? { scope } : {}),
+    }));
 }
 
 function git(folder, args) {
@@ -196,36 +227,31 @@ function commitsSince(manifest, base) {
 
 // Every Done card waits for a pass until it is archived. A workspace with no
 // task list has no file, which reads as no cards.
-function doneCards(manifest) {
-  let todos;
-  try {
-    todos = readTodos(manifest.id);
-  } catch {
-    return [];
-  }
-  return todos.items
+function doneCards(items) {
+  return items
     .filter((item) => item.column === 'done' && !item.archived)
     .map(({ id, title, notes, note, report, replies, updatedAt, session, run }) => ({ id, title, ...(session ? { session: { tool: session.tool, id: session.id } } : {}), ...(run ? { run } : {}), notes: notes ?? '', note, report, replies, updatedAt: updatedAt ?? null }));
 }
 
 // The work still ahead, which feeds Next.
-function openCards(manifest) {
-  try {
-    return readTodos(manifest.id).items.filter((item) => item.column !== 'done' && !item.archived).map(({ id, title, column }) => ({ id, title, column }));
-  } catch {
-    return [];
-  }
+function openCards(items) {
+  return items.filter(item => item.column !== 'done' && !item.archived)
+    .map(({ id, title, column, notes, note, report, replies, owner, updatedAt }) =>
+      ({ id, title, column, notes: notes ?? '', note, report, replies, owner, updatedAt }));
 }
 
-function collect(manifest) {
+function collect(manifest, reviewer) {
   const covers = manifest.current?.covers ?? null;
   const { commits, git: gitInfo } = commitsSince(manifest, covers?.commit);
+  const { items, warnings } = sessionEvidence(manifest, reviewer);
+  const tasks = readTodos(manifest.id).items;
   return {
-    sessions: sessionsSince(manifest, covers?.sessionsThrough),
-    artifacts: artifactsSince(manifest, covers?.artifactsThrough),
-    commits,
-    cards: doneCards(manifest),
-    git: gitInfo,
+    since: {
+      sessions: sessionsSince(items, covers),
+      artifacts: artifactsSince(manifest, covers?.artifactsThrough),
+      commits, cards: doneCards(tasks),
+    },
+    tasks, warnings, sessionVersions: items.map(sessionVersion), git: gitInfo,
   };
 }
 
@@ -233,7 +259,7 @@ const newestFirst = (a, b) => (b.at ?? 0) - (a.at ?? 0);
 
 function itemsOf(since) {
   return [
-    since.sessions.map((item) => ({ kind: 'session', id: item.id, title: item.title, at: item.modifiedAt, path: item.transcript })).sort(newestFirst),
+    since.sessions.map((item) => ({ kind: 'session', id: item.id, title: item.title, at: item.modifiedAt, path: item.transcript, ...(item.tool ? { tool: item.tool } : {}), ...(item.source ? { source: item.source } : {}) })).sort(newestFirst),
     since.artifacts.map((item) => ({ kind: 'artifact', id: item.id, title: item.title, at: item.editedAt ?? item.createdAt, path: item.path, ...(item.type ? { type: item.type } : {}), ...(item.editedAt ? { edited: true } : {}) })).sort(newestFirst),
     since.commits.map((item) => ({ kind: 'commit', id: item.sha, title: item.subject, at: item.at, path: null })),
     since.cards.map((item) => ({ kind: 'card', id: item.id, title: item.title, at: item.updatedAt, path: null })).sort(newestFirst),
@@ -277,7 +303,7 @@ function recordOf(manifest) {
 }
 
 function statusOf(manifest) {
-  const since = collect(manifest);
+  const { since, warnings, git } = collect(manifest);
   return {
     tidiedAt: manifest.current?.tidiedAt ?? null,
     stage: manifest.stage ?? null,
@@ -286,7 +312,7 @@ function statusOf(manifest) {
     landed: landedOf(since),
     record: isKept(manifest) ? recordOf(manifest) : null,
     items: itemsOf(since),
-    git: since.git,
+    git, warnings,
     live: livePass(manifest),
     ...placesOf(manifest),
   };
@@ -309,6 +335,7 @@ function freshnessSentence(status) {
   const when = shortDate(status.tidiedAt);
   const parts = SOURCES.filter(({ key }) => status.landed[key] > 0).map(({ key, one }) => plural(status.landed[key], one));
   if (parts.length === 0) {
+    if (status.warnings.length) return `Session history incomplete, last tidied ${when}`;
     const isExploring = SOURCES.some(({ key }) => status.behind[key] > 0);
     return isExploring ? `Nothing has landed since ${when}` : `Current is up to date, last tidied ${when}`;
   }
@@ -341,20 +368,37 @@ function noteHash(path) {
   return path && existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : null;
 }
 
+// This snapshot excludes the Tidy review itself. A review surface may be
+// saved in the manifest while the person is deciding what to accept.
+function reviewInputs(manifest, tasks) {
+  const artifacts = manifest.artifacts.filter(isTrackedWork).map(a => [
+    a, modifiedAt(a.path), a.type === 'file' ? modifiedAt(a.path + '.feedback.md') : null,
+  ]);
+  return {
+    decisions: digest(readDecisions(manifest, { details: true }).decisions),
+    tasks: digest(tasks.filter(task => !task.archived)),
+    artifacts: digest(artifacts),
+    workspace: digest([manifest.folder, homeOf(manifest), manifest.stage, manifest.instructions,
+      manifest.historyFolders, manifest.historyExcluded, manifest.organizedFolders, manifest.archived]),
+  };
+}
+
 function inForceDecisions(manifest) {
   const { path, writer, decisions } = readDecisions(manifest);
-  return { path, writer, inForce: decisions.filter((item) => !item.replacedBy).map(({ id, decidedAt, title }) => ({ id, decidedAt, title })) };
+  return { path, writer, inForce: decisions.filter((item) => !item.replacedBy).map(({ id, decidedAt, title, scope }) => ({ id, decidedAt, title, ...(scope ? { scope } : {}) })) };
 }
 
 // The cutoff is taken before the stream is read, so work that lands while
 // the packet is written stays in the next backlog.
-function writePacket(manifest) {
+function writePacket(manifest, reviewer) {
   const now = Date.now();
   const places = allPlaces(manifest);
-  const { git: gitInfo, ...since } = collect(manifest);
+  const { git: gitInfo, since, tasks, warnings, sessionVersions } = collect(manifest, reviewer);
+  const { candidates, sources, more } = scanWorkspace(manifest);
   const path = packetPath(manifest.id);
-  writeJsonAtomic(path, {
+  const packet = {
     version: 1,
+    nonce: randomUUID(),
     workspace: manifest.id,
     folder: manifest.folder,
     home: homeOf(manifest),
@@ -369,11 +413,12 @@ function writePacket(manifest) {
       tidiedAt: manifest.current?.tidiedAt ?? null,
       covers: manifest.current?.covers ?? null,
     },
-    live: { artifacts: liveArtifacts(manifest), decisions: inForceDecisions(manifest), cards: openCards(manifest) },
-    since,
-    candidates: scanWorkspace(manifest).candidates,
-    cutoff: { sessionsThrough: now, artifactsThrough: now, commit: gitInfo.head },
-  });
+    live: { artifacts: liveArtifacts(manifest), decisions: inForceDecisions(manifest), cards: openCards(tasks) },
+    since, warnings, candidates, more, sources,
+    inputs: reviewInputs(manifest, tasks),
+    cutoff: { sessionsThrough: now, sessionVersions, artifactsThrough: now, commit: gitInfo.head },
+  };
+  writeJsonAtomic(path, { ...packet, revision: digest(packet) });
   return path;
 }
 
@@ -430,7 +475,10 @@ function tidyHere(flags) {
     if (!isKept(manifest)) throw new HwsError(`${manifest.name} is a ${manifest.kind}, which has no current note`);
     const live = livePass(manifest);
     if (live && live.terminal !== terminal) throw new HwsError(`a tidy pass is running in ${live.terminal}, so finish it there or run hws tidy stop`);
-    return writePacket(manifest);
+    const reviewer = process.env.CODEX_THREAD_ID
+      ? { tool: 'codex', id: process.env.CODEX_THREAD_ID }
+      : { tool: 'claude', id: process.env.CLAUDE_CODE_SESSION_ID };
+    return writePacket(manifest, reviewer);
   });
   return { data: { started: true, here: true, terminal, packet }, text: packet };
 }
@@ -492,6 +540,9 @@ function checkProposal(proposal) {
     if (!isText(proposal[field])) throw bad(field, 'must be text');
   }
   if (!proposal.packet) throw bad('packet', 'must be the packet path');
+  if (typeof proposal.revision !== 'string' || !proposal.revision) {
+    throw bad('revision', 'is required. Start a fresh Tidy review and use its packet revision');
+  }
   requireArray(proposal, 'demote').forEach(checkDemotion);
   requireArray(proposal, 'artifacts').forEach(checkStatusChange);
   requireArray(proposal, 'cards').forEach((id, index) => {
@@ -524,7 +575,12 @@ function readSkips(value) {
 }
 
 function readPacket(proposal, manifest) {
-  const packet = readJson(resolve(proposal.packet), 'packet');
+  const path = packetPath(manifest.id);
+  if (resolve(proposal.packet) !== path) throw new HwsError('Use the current workspace Tidy packet');
+  const { revision, ...packet } = readJson(path, 'packet');
+  if (revision !== proposal.revision || digest(packet) !== revision) {
+    throw new HwsError('This Tidy proposal is stale. Review a fresh packet before applying.');
+  }
   if (packet.workspace !== manifest.id) throw new HwsError(`the packet belongs to ${packet.workspace}, not ${manifest.id}`);
   if (!packet.current || typeof packet.current !== 'object' || !packet.cutoff || typeof packet.cutoff !== 'object') {
     throw new HwsError(`the packet at ${proposal.packet} has no current or cutoff`);
@@ -548,6 +604,42 @@ function checkNote(manifest, packet) {
     throw new HwsError(`the current note ${path} changed after the packet was written, so run hws tidy start again`);
   }
   return path;
+}
+
+// Never carry a reviewed note across changed evidence. Keep later work in
+// the backlog via the original cutoff and exact session fingerprints.
+function checkInputs(manifest, tasks, packet, proposal, demotions) {
+  const stale = label => { throw new HwsError(`${label} changed after the packet was written, so run hws tidy start again`); };
+  const current = reviewInputs(manifest, tasks);
+  for (const [key, value] of Object.entries(current)) {
+    if (packet.inputs[key] !== value) stale(key);
+  }
+  if (packet.sources || manifest.organizedFolders?.length) {
+    const versions = report => digest(report?.sources.map(s => [s.path, s.version, s.scope, s.missing, s.affected]) ?? []);
+    if (versions(packet.sources) !== versions(sourceReport(manifest))) stale('Sources');
+  }
+  for (const candidate of packet.candidates) {
+    if (candidate.kind === 'file' && modifiedAt(candidate.path) !== candidate.modifiedAt) stale(candidate.path);
+  }
+  for (const { path } of demotions) {
+    if (modifiedAt(path) > packet.cutoff.artifactsThrough) stale(path);
+  }
+  // Ongoing chats can keep moving during review. Only a direct citation
+  // depends on its thread staying available at the reviewed version.
+  const decisions = proposal.decisions ?? [];
+  const text = [proposal.current, ...decisions.map(d => d.why)].join('\n');
+  const cited = new Set([...text.matchAll(/\[session:([^\]\s]+)\]/g)].map(m => m[1]));
+  for (const cite of decisions.flatMap(d => d.cites ?? [])) {
+    if (cite.startsWith('session:')) cited.add(cite.slice('session:'.length));
+  }
+  if (cited.size) {
+    const now = sessionEvidence(manifest).items;
+    const versions = new Set(packet.cutoff.sessionVersions);
+    for (const ref of cited) {
+      const matches = now.filter(s => s.id === ref || (s.tool ?? 'claude') + ':' + s.id === ref);
+      if (matches.length !== 1 || !versions.has(sessionVersion(matches[0]))) stale(`Session ${ref}`);
+    }
+  }
 }
 
 // Demotions
@@ -601,9 +693,8 @@ function planStatuses(manifest, changes) {
 }
 
 // Archived cards stay archived. A card that left Done since the packet sends the pass back.
-function planCards(manifest, ids) {
+function planCards(manifest, ids, items) {
   if (ids.length === 0) return [];
-  const { items } = readTodos(manifest.id);
   for (const id of ids) {
     const card = items.find((item) => item.id === id);
     if (!card) throw new HwsError(`no card ${id} on ${manifest.name}'s task list`);
@@ -613,13 +704,10 @@ function planCards(manifest, ids) {
 }
 
 // The person accepted the proposal, so cards marked as theirs archive too.
-function archiveCards(manifest, ids) {
-  if (ids.length === 0) return [];
-  return updateTodos(manifest.id, (todos) => {
-    const updatedAt = Date.now();
-    for (const card of todos.items.filter((item) => ids.includes(item.id) && !item.archived)) Object.assign(card, { archived: true, updatedAt });
-    return ids;
-  });
+function archiveCards(items, ids) {
+  const updatedAt = Date.now();
+  for (const card of items.filter(item => ids.includes(item.id) && !item.archived)) Object.assign(card, { archived: true, updatedAt });
+  return ids;
 }
 
 function stamp(ms = Date.now()) {
@@ -678,31 +766,46 @@ export function tidyApply(flags) {
   const skipped = readSkips(flags.skip);
   const proposal = checkProposal(readJson(file, 'proposal'));
   const { id } = applyWorkspace(flags, proposal);
-  const result = tidyLock(id, () => {
-    const manifest = workspaceByRef(id);
-    const packet = readPacket(proposal, manifest);
-    const notePath = checkNote(manifest, packet);
-    const writeCurrent = !skipped.has('current');
-    if (writeCurrent) writablePlace(manifest, 'current');
-    const demotions = skipped.has('demote') ? { planned: [] } : planDemotions(manifest, proposal.demote, notePath);
-    const statuses = skipped.has('artifacts') ? [] : planStatuses(manifest, proposal.artifacts);
-    const cards = skipped.has('cards') ? [] : planCards(manifest, proposal.cards);
-    const newDecisions = skipped.has('decisions') ? [] : planDecisions(manifest, proposal.decisions ?? []);
+  let result;
+  tidyLock(id, () => {
+    updateManifest(id, manifest => {
+      const packet = readPacket(proposal, manifest);
+      updateTodos(id, ({ items }) => {
+        const notePath = checkNote(manifest, packet);
+        const writeCurrent = !skipped.has('current');
+        if (writeCurrent) writablePlace(manifest, 'current');
+        const demotions = skipped.has('demote') ? { planned: [] } : planDemotions(manifest, proposal.demote, notePath);
+        const statuses = skipped.has('artifacts') ? [] : planStatuses(manifest, proposal.artifacts);
+        const cards = skipped.has('cards') ? [] : planCards(manifest, proposal.cards, items);
+        const newDecisions = skipped.has('decisions') ? [] : planDecisions(manifest, proposal.decisions ?? []);
+        checkInputs(manifest, items, packet, proposal, demotions.planned);
+        // A local editor can write while the evidence scan is running.
+        checkNote(manifest, packet);
 
-    const snapshot = writeCurrent ? snapshotNote(manifest, notePath) : null;
-    if (writeCurrent) writeTextAtomic(notePath, proposal.current.endsWith('\n') ? proposal.current : `${proposal.current}\n`);
-    const decisions = recordDecisions(manifest, newDecisions);
-    const demoted = demote(demotions.planned, demotions.history);
-    const archived = archiveCards(manifest, cards);
-    const updates = appendUpdate(manifest, updateEntry({ summary: proposal.summary, snapshot, decisions, demoted, artifacts: statuses, archived }));
-    updateManifest(id, (draft) => {
-      for (const change of statuses) Object.assign(draft.artifacts.find((item) => item.id === change.id), change);
-      draft.current = { tidiedAt: Date.now(), covers: packet.cutoff };
-      delete draft.tidy;
+        const snapshot = writeCurrent ? snapshotNote(manifest, notePath) : null;
+        if (writeCurrent) writeTextAtomic(notePath, proposal.current.endsWith('\n') ? proposal.current : `${proposal.current}\n`);
+        const decisions = recordDecisions(manifest, newDecisions);
+        const demoted = demote(demotions.planned, demotions.history);
+        const archived = archiveCards(items, cards);
+        const updates = appendUpdate(manifest, updateEntry({ summary: proposal.summary, snapshot, decisions, demoted, artifacts: statuses, archived }));
+        for (const change of statuses) Object.assign(manifest.artifacts.find(item => item.id === change.id), change);
+        if (writeCurrent) manifest.current = { tidiedAt: Date.now(), covers: packet.cutoff };
+        delete manifest.tidy;
+        result = { wrote: writeCurrent ? notePath : null, snapshot, updates, decisions, demoted, artifacts: statuses, archived, skipped: PARTS.filter(part => skipped.has(part)) };
+        return archived.length ? archived : null;
+      });
     });
-    return { wrote: writeCurrent ? notePath : null, snapshot, updates, decisions, demoted, artifacts: statuses, archived, skipped: PARTS.filter((part) => skipped.has(part)) };
+    consumePacket(id);
   });
   return { data: result, text: applyText(result) };
+}
+
+// Even a pass with unchanged text and no other edits may be applied only once.
+function consumePacket(id) {
+  const path = packetPath(id);
+  if (!existsSync(path)) return;
+  const packet = readJson(path, 'packet');
+  if (packet.revision) writeJsonAtomic(path, { ...packet, revision: null });
 }
 
 // The record clears before the terminal ends, because the tidy agent may run this from that terminal.
@@ -710,6 +813,7 @@ export function tidyStop(flags) {
   const { id } = resolveWorkspace(flags);
   const tidy = tidyLock(id, () => {
     const recorded = workspaceByRef(id).tidy ?? null;
+    consumePacket(id);
     if (recorded) updateManifest(id, (draft) => delete draft.tidy);
     return recorded;
   });

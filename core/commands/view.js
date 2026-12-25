@@ -61,8 +61,8 @@ function resolveFiles(positionals) {
   });
 }
 
-// Locates the pane, tab and space where a viewer pane should open or reuse an existing one.
-function viewerTarget(terminal) {
+// Viewer and Browser both need the owner's tab even when Chat has parked its terminal.
+export function viewerTarget(terminal, chatTab) {
   const live = requireLive();
   if (terminal) {
     const found = findTerminal(live, terminal);
@@ -71,7 +71,7 @@ function viewerTarget(terminal) {
     const labels = terminalInfo(terminal)?.labels ?? {};
     const chat = labels['herdr.chat'];
     if (!chat) throw new HwsError(`terminal ${terminal} is not in the Herdr window`);
-    const tab = labels['herdr.tab'] || locateTerminal(terminal).tabId;
+    const tab = labels['herdr.tab'] || chatTab || locateTerminal(terminal).tabId;
     const space = spaceOfTerminal(terminal, labels);
     const owner = live.spaces.find((s) => (!space || s.id === space) && s.tabs?.some((t) => t.id === tab));
     if (!owner) throw new HwsError(`Herdr cannot locate the tab for flipped terminal ${terminal}`);

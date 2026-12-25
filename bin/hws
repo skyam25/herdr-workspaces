@@ -1,2 +1,15 @@
 #!/usr/bin/env node
-import('../core/cli.js').then(({ main }) => main(process.argv.slice(2)));
+const args = process.argv.slice(2);
+
+// An incomplete checkout can fail before the CLI's own error handler loads.
+function startupFailure(error) {
+  const message = error.code === 'ERR_MODULE_NOT_FOUND' && error.url
+    ? `Missing hws file ${new URL(error.url).pathname.split('/').pop()}`
+    : error.message;
+  const passthrough = args[0] === 'surface' && args[1] === 'cli';
+  if (!passthrough && args.includes('--json')) console.log(JSON.stringify({ error: message }));
+  else console.error(message);
+  process.exitCode = 1;
+}
+
+import('../core/cli.js').then(({ main }) => main(args), startupFailure);

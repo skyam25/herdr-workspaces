@@ -6,6 +6,7 @@ import { manifestOfSpace } from '../manifest.js';
 import { HwsError } from '../errors.js';
 import { isKept, placeOf } from '../places.js';
 import { resolveWorkspace } from '../resolve.js';
+import { sourceReport, trackedLinks } from '../sources.js';
 import { readDecisions } from './decision.js';
 import { readTodos } from './todo.js';
 
@@ -16,7 +17,7 @@ const snippet = (text) => {
 const sessionRef = (tool, id) => `session:${tool ?? 'claude'}:${id}`;
 const cite = /\[(topic|decision|card|artifact|session|file|commit):([^\]\s]+)\]/g;
 
-export function contextOf(manifest, agents = workspaceAgents(manifest), include = null) {
+export function contextOf(manifest, agents = workspaceAgents(manifest), include = null, report = null) {
   const nodes = new Map();
   const links = new Map();
   const files = new Map();
@@ -66,6 +67,26 @@ export function contextOf(manifest, agents = workspaceAgents(manifest), include 
     link(ref, 'artifact:' + a.supersedes, 'Supersedes', 'Superseded by');
     for (const source of a.sessions ?? []) link(ref, session(source.tool, source.id), 'Declared by', 'Declared');
   }
+  // Only connect artifacts that belong to this workspace. A reference in a
+  // document cannot attach an arbitrary local file. Sidebar reads use saved links.
+  function inputLink(file, input, section) {
+    const from = files.get(file);
+    const to = files.get(input);
+    if (!from || !to || links.get(from).has(to)) return;
+    link(from, to, section ? 'Uses for ' + section : 'Uses', section ? 'Used by · ' + section : 'Used by');
+  }
+  if (report) {
+    for (const source of report.sources) {
+      const node = nodes.get(files.get(source.path));
+      if (node && source.affected) {
+        node.affected = true;
+        node.detail = 'Review inputs · ' + source.reviewInputs.map(item => item.section || item.title).join(', ');
+      }
+      for (const input of source.references) inputLink(source.path, input.path, input.section);
+    }
+  } else {
+    for (const edge of trackedLinks(manifest)) inputLink(edge.file, edge.input, edge.section);
+  }
 
   const kept = isKept(manifest) && manifest.folder;
   const log = kept ? readDecisions(manifest, { details: true }) : { decisions: [] };
@@ -105,7 +126,7 @@ export function contextOf(manifest, agents = workspaceAgents(manifest), include 
 export function context(flags) {
   const manifest = flags.space ? manifestOfSpace(flags.space) : resolveWorkspace(flags);
   if (!manifest) throw new HwsError('No workspace for this space');
-  const result = contextOf(manifest, workspaceAgents(manifest), flags.ref);
+  const result = contextOf(manifest, workspaceAgents(manifest), flags.ref, sourceReport(manifest));
   let entries = result.entries;
   if (flags.ref) {
     const exact = entries.find((x) => x.ref === flags.ref);

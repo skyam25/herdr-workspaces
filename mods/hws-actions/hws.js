@@ -3,7 +3,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { checking, closeOverlay, exec, home, openOverlay, pickFolder, props } from "herdr";
+import { checking, closeOverlay, exec, home, openOverlay, pickFolder, props, setShared, shared, spaces } from "herdr";
 
 let found = null;
 
@@ -26,9 +26,8 @@ async function start(args) {
   throw new Error("Could not run hws. Expected it at ~/.local/bin/hws or on PATH.");
 }
 
-// Runs `hws <args> --json` and resolves with the parsed output, or plain text
-// when the output is not JSON. Throws with hws's own message on failure.
-export async function hws(args) {
+// Resolve with parsed JSON or plain text, and throw hws's own message on failure.
+async function runHws(args) {
   const r = await start([...args, "--json"]);
   const out = r.stdout.trim();
   let value = out;
@@ -39,6 +38,42 @@ export async function hws(args) {
   }
   if (r.code !== 0) throw new Error(value?.error ?? (r.stderr.trim().split("\n")[0] || `hws ${args[0]} failed.`));
   return value;
+}
+
+// Herdr can paint space.new before hws saves the workspace. Tell both
+// sidebar blocks which spaces predate the request, then which ids it opened.
+// Shared state survives a closed dialog or a restart, so abandoned requests expire.
+export const OPENING = "hws.workspace.opening";
+const OPENING_MS = 10000;
+const spaceCommands = new Set(["new workspace", "new throwaway", "space add", "board add", "reopen", "unarchive"]);
+
+export function openings() {
+  const entries = shared(OPENING);
+  if (!Array.isArray(entries)) return [];
+  return entries.filter((entry) => entry?.until > Date.now() && (Array.isArray(entry.before) || Array.isArray(entry.ids)));
+}
+
+export function hws(args) {
+  const opens = spaceCommands.has(args[0]) || spaceCommands.has(args.slice(0, 2).join(" "));
+  return opens && !checking() ? openSpaces(args) : runHws(args);
+}
+
+async function openSpaces(args) {
+  const token = Math.random().toString(36);
+  const before = spaces().filter((s) => !s.machine).map((s) => s.id);
+  const name = args.includes("--name") ? args[args.indexOf("--name") + 1] : null;
+  setShared(OPENING, [...openings(), { token, before, name, until: Date.now() + OPENING_MS }]);
+  let result;
+  try {
+    result = await runHws(args);
+    return result;
+  } finally {
+    const rest = openings().filter((entry) => entry.token !== token);
+    const ids = Array.isArray(result?.spaces) ? result.spaces : (result?.space ? [result.space] : []);
+    // Adopting an existing row still needs a refresh, but keeps it visible until then.
+    if (ids.length) rest.push({ token, ids: ids.filter((id) => !before.includes(id)), until: Date.now() + OPENING_MS });
+    setShared(OPENING, rest);
+  }
 }
 
 export const message = (e) => String(e?.message ?? e);

@@ -51,7 +51,7 @@ if (command === 'ls') {
 
 if (command === 'status') {
   if (state.statusFails) process.exit(1);
-  reply({ space: state.selected, tab: state.selectedTab, pane: state.selectedPane });
+  reply({ space: state.selected, tab: state.selectedTab, pane: state.selectedPane, focused_pane: state.focusedPane });
 }
 
 if (command !== 'do') fail(`unexpected command ${command}`);

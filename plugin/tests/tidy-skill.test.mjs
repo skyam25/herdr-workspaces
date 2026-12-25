@@ -50,6 +50,14 @@ describe("tidy skill", () => {
     }
   });
 
+  it("binds a review to its revision and keeps shared originals unverified without permission", () => {
+    assert.match(skill, /"revision": "<packet.revision>"/);
+    assert.match(skill, /Never substitute a newer revision/);
+    assert.match(skill, /Never automatically fetch external links or publish changes/);
+    assert.match(skill, /Preserve the existing scope/);
+    assert.match(skill, /hws session read ID --tool codex/);
+  });
+
   it("names the five headings in order and every cite", () => {
     const order = ["## Goal", "## Now", "## Decisions in force", "## Open questions", "## Next"].map((heading) => skill.indexOf(heading));
 

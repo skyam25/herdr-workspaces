@@ -9,6 +9,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, panes, spaces, focused, props, exec, hc, theme, run, openOverlay, closeOverlay, readTextFile, shared, setShared, watchFolder } from "herdr";
 import { hws, message, submitDialog, openWorkspaceForm, checkFolder, fillParent, makeInput, focusField, formKeys, dialogRoot, dialogFooter, labeled, field, areaField, button, folderRow, problemLine, tilde } from "./hws.js";
+import { evidenceLines, initProject, renderProject } from "./project.js";
 import { initSearch, openSearch } from "./search.js";
 import { SurfaceDock, dockView } from "./dock.js";
 import { Navigation } from "./navigation.js";
@@ -16,7 +17,7 @@ import { initSwitcher, renderPicker } from "./picker.js";
 import { startSidebar, drawSidebar } from "./sidebar.js";
 import { everyWhileShown } from "./visible.js";
 import { initRename, renderConfirm, renderRename, renderRowMenu, renderStageMenu } from "./rowmenu.js";
-import { ROLES, ROLE_DEFAULTS, SUGGEST_PROMPT, agentName, nameList, noteLines, lifetimeLabel, placeRows, resolvePath, taskCounts, typeLabel, validScratchReport, validStatus, SCRATCH_GROUPS } from "./context.js";
+import { ROLES, ROLE_DEFAULTS, SUGGEST_PROMPT, agentName, noteLines, lifetimeLabel, placeRows, resolvePath, taskCounts, typeLabel, validScratchReport, validStatus, SCRATCH_GROUPS } from "./context.js";
 import { openCite, openExternally, revealPath, showBoard } from "./cites.js";
 import { renderArtifactMenu } from "./artifactmenu.js";
 import { initMoveSpace, initSpaceMenu, renderMoveSpace, renderSpaceMenu, spaceRef } from "./spacemenu.js";
@@ -58,6 +59,8 @@ export default class Panel extends View {
       this.navigation = new Navigation(this.sidebar, cx, openSearch);
     } else if (this.view === "dock") {
       // The sidebar holds the connection while the slot is hidden.
+    } else if (this.view === "catch-up" || this.view === "connections") {
+      initProject(this, cx, p);
     } else if (this.view === "search") {
       initSearch(this, cx, p);
     } else if (this.view === "switcher") {
@@ -362,6 +365,31 @@ export default class Panel extends View {
     });
   }
 
+  projectDialog(view, workspace) {
+    openDialog(530, 505, { view, name: workspace.name, workspace: workspace.id, folder: workspace.folder,
+      space: this.spaceId, board: workspace.board?.space, settings: workspace.catchUp,
+      files: workspace.organizedFolders ?? [], history: workspace.historyFolders ?? [], startup: !!workspace.autoContext });
+  }
+
+  previewEvidence(workspace, cx, session) {
+    const reading = { title: session ? "Conversation history" : "Workspace brief", isLoading: true };
+    this.reading = reading;
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const result = await hws([...(session ? ["session", "read", session, "--tool", "codex", "--turns", "1-12"] : ["catch-up"]), "--workspace", workspace.id]);
+        const text = session ? [result.count > 12 ? "Showing the first 12 turns." : "", ...result.turns.map(turn =>
+          "You · " + turn.prompt + "\nCodex · " + turn.reply)] : evidenceLines(result);
+        const full = text.filter(Boolean).join("\n\n");
+        const body = full.length > 24000 ? full.slice(0, 23900) + "\nPreview shortened. Search the workspace for more." : full;
+        const fence = "~".repeat(Math.max(3, ...(body.match(/~+/g) ?? []).map(s => s.length + 1)));
+        reading.text = fence + "\n" + body + "\n" + fence;
+      } catch (e) { reading.text = message(e); }
+      reading.isLoading = false;
+      cx.notify();
+    });
+  }
+
   searchWorkspace(workspace) {
     openSearch(workspace, this.spaceId);
   }
@@ -374,6 +402,7 @@ export default class Panel extends View {
   }
 
   citeAction(cite, workspace, cx) {
+    if (cite.readOnly) return this.previewEvidence(workspace, cx, cite.value);
     if (cite.kind === "topic" || cite.kind === "decision") {
       this.contextTrail = [cite.kind + ":" + cite.value];
       this.recordRelated();
@@ -626,14 +655,31 @@ export default class Panel extends View {
   }
 
   // A plain space. When workspaces hold its folder, it offers to join one.
-  // A single candidate is the main action, so its button is filled.
+  // Opening a suggestion leaves the current space outside the workspace.
   renderOutside(t) {
     const match = this.match?.spaceId === this.spaceId ? this.match : null;
     const candidates = match?.candidates ?? [];
-    const text = candidates.length === 0 ? "No workspace holds its folder." : `Its folder belongs to ${nameList(candidates.map((c) => c.name))}.`;
-    const isOnly = candidates.length === 1;
-    const joinButton = (c) => button(t, `join-${c.id}`, this.busy === `join-${c.id}` ? "Adding…" : `Add this space to ${c.name}`, isOnly, (_e, cx) => this.joinWorkspace(c, cx), !this.busy);
-    return this.messageRoot(t)
+    const text = candidates.length ? "Suggested for this folder" : "Keep working here or create a workspace.";
+    const space = this.spaceId;
+    const actions = (c) => {
+      const available = () => {
+        const ws = this.manifests.find(m => m.id === c.id && !m.archived);
+        return ws?.spaces?.find(id => id !== ws.board?.space && spaces().some(s => s.id === id && !s.machine));
+      };
+      const controls = h_flex().items_center().gap(6)
+        .when(Boolean(available()), el => el.child(button(t, "open-" + c.id, "Open", candidates.length === 1, () => {
+          const target = available();
+          if (target && focused()?.space === space) run("space.select", { id: target });
+        }, !this.busy).tooltip("Switch workspaces and leave this space here")))
+        .child(button(t, "join-" + c.id, this.busy === "join-" + c.id ? "Adding…" : "Add this space", false, (_e, cx) => {
+          if (focused()?.space === space && this.spaceId === space) this.joinWorkspace(c, cx);
+        }, !this.busy).tooltip("Add this space and all its tabs to " + c.name + ". Folder permissions stay the same."));
+      return v_flex().gap(4).flex_none()
+        .child(div().id("suggestion-" + c.id).truncate().font_medium().text_color(t.foreground).tooltip(c.name).child(c.name))
+        .child(div().id("suggestion-path-" + c.id).truncate().text_ellipsis_middle().text_size(11).tooltip(c.folder).child(tilde(c.folder)))
+        .child(controls);
+    };
+    return this.messageRoot(t).overflow_y_scrollbar()
       .child(
         v_flex()
           .gap(4)
@@ -642,10 +688,9 @@ export default class Panel extends View {
       )
       .child(
         v_flex()
-          .items_start()
-          .gap(6)
-          .children(candidates.map(joinButton))
-          .child(button(t, "new-workspace", "Make this space a workspace…", false, () => openWorkspaceForm(spaceRef(this.spaceId)), Boolean(this.spaceId))),
+          .flex_none().gap(12)
+          .children(candidates.map(actions))
+          .child(h_flex().child(button(t, "new-workspace", "Create workspace here…", false, () => openWorkspaceForm(spaceRef(space)), Boolean(space)))),
       )
       .when(Boolean(this.note), (el) => el.child(div().text_size(11).text_color(this.note.isError ? t.blocked : t.dim).whitespace_normal().child(this.note.text)));
   }
@@ -809,8 +854,9 @@ export default class Panel extends View {
     if (this.view === "sidebar") {
       this.dock.observe(cx);
       this.navigation.observe();
-      return drawSidebar(this.sidebar);
+      return drawSidebar(this.sidebar, cx);
     }
+    if (this.view === "catch-up" || this.view === "connections") return renderProject(this, t);
     if (this.view === "switcher" || this.view === "search") return renderPicker(t, this);
     if (this.view === "decide") return this.renderDecide(t);
     if (this.view === "promote") return this.renderPromote(t);
@@ -818,7 +864,7 @@ export default class Panel extends View {
     if (this.view === "instructions") return this.renderInstructions(t);
     if (this.view === "row-menu") return renderRowMenu(t);
     if (this.view === "stage-menu") return renderStageMenu(t);
-    if (this.view === "artifact-menu") return renderArtifactMenu(t);
+    if (this.view === "artifact-menu") return renderArtifactMenu(t, this);
     if (this.view === "rename") return renderRename(t, this);
     if (this.view === "confirm") return renderConfirm(t, this);
     if (this.view === "space-menu") return renderSpaceMenu(t, this);

@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { agentTranscript, workspaceAgents } from '../agents.js';
 import { codexFiles, codexTurns } from '../codex-turns.js';
 import { HwsError, UsageError } from '../errors.js';
+import { discoverHistory } from '../history.js';
 import { TIDY_ROLE } from '../manifest.js';
 import { typedPrompt } from '../retired.js';
 import { resolveWorkspace } from '../resolve.js';
@@ -72,9 +73,9 @@ function turnsOf(path) {
 
 async function conversation(manifest, agent, files) {
   if (agent.tool === 'codex') {
-    const transcript = files.get(agent.session);
+    const transcript = agent.readOnly ? agent.transcript : files.get(agent.session);
     if (!transcript) return null;
-    const turns = await codexTurns(transcript, agent.session);
+    const turns = await codexTurns(transcript, agent.session, agent.readOnly ? agent.folder : null);
     return turns && { transcript, turns, title: oneLine(turns[0]?.prompt).slice(0, 140) };
   }
   if (agent.tool && agent.tool !== 'claude') return null;
@@ -85,7 +86,8 @@ async function conversation(manifest, agent, files) {
 
 // An id, or the start of one that names a single session of the workspace.
 function sessionByRef(manifest, ref, tool) {
-  const agents = workspaceAgents(manifest).filter(a => !tool || (a.tool ?? 'claude') === tool);
+  const agents = [...workspaceAgents(manifest), ...discoverHistory(manifest).sessions]
+    .filter(a => !tool || (a.tool ?? 'claude') === tool);
   const found = agents.filter((item) => item.session === ref);
   const matches = found.length > 0 ? found : agents.filter((item) => item.session.startsWith(ref));
   if (matches.length === 0) throw new HwsError(`no session ${ref} in ${manifest.name}. hws agents lists them`);
@@ -141,7 +143,8 @@ export async function sessionRead(flags, [ref]) {
   const turns = all.filter((turn) => picked(turn.n)).map((turn) => (flags.tools ? turn : { ...turn, tools: undefined }));
   const head = [`# ${oneLine(title) || '(untitled)'}`, `session ${agent.session} · ${manifest.name} · ${plural(all.length, 'turn')}`];
   return {
-    data: { session: agent.session, tool: agent.tool ?? 'claude', workspace: manifest.id, title, transcript, count: all.length, turns },
+    data: { session: agent.session, tool: agent.tool ?? 'claude', workspace: manifest.id, title, transcript, count: all.length, turns,
+      ...(agent.readOnly ? { readOnly: true } : {}) },
     text: [head.join('\n'), ...turns.map((turn) => turnText(turn, flags.tools, agent.tool === 'codex' ? 'Codex' : 'Claude'))].join('\n\n'),
   };
 }
@@ -179,7 +182,8 @@ export async function sessionSearch(flags, positionals, preview = false) {
   const found = [];
   const agents = workspaceAgents(manifest).filter(a => a.role !== TIDY_ROLE);
   const files = codexFiles(agents);
-  for (const agent of agents) {
+  const history = discoverHistory(manifest);
+  for (const agent of [...agents, ...history.sessions]) {
     const result = await conversation(manifest, agent, files).catch(error => {
       if (['ENOENT', 'EACCES', 'EPERM'].includes(error.code)) return null;
       throw error;
@@ -189,7 +193,7 @@ export async function sessionSearch(flags, positionals, preview = false) {
     for (const turn of result.turns) {
       const hit = matchOf(turn, words, tool);
       if (!hit) continue;
-      const item = { session: agent.session, tool, title: result.title, ...hit };
+      const item = { session: agent.session, tool, title: result.title, ...hit, ...(agent.readOnly ? { readOnly: true } : {}) };
       if (preview) {
         const excerpt = value => oneLine(value).slice(0, 260);
         item.preview = [`You · ${hit.role === 'you' ? hit.snippet : excerpt(turn.prompt)}`,
@@ -202,5 +206,6 @@ export async function sessionSearch(flags, positionals, preview = false) {
   const matches = found.slice(0, MAX_MATCHES);
   const more = found.length - matches.length;
   const lines = matches.length > 0 ? [...matches.map(matchLine), ...(more > 0 ? [`and ${more} more`] : []), 'Read one with: hws session read SESSION --turns N'] : [`no session in ${manifest.name} mentions ${words.join(' ')}`];
-  return { data: { workspace: manifest.id, query: words, matches, more }, text: lines.join('\n') };
+  return { data: { workspace: manifest.id, query: words, matches, more, ...(history.warnings.length ? { warnings: history.warnings } : {}) },
+    text: [...lines, ...history.warnings].join('\n') };
 }

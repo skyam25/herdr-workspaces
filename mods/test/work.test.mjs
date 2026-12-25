@@ -2010,10 +2010,10 @@ test("touchedDetail says how a document came about and how often it was written"
 test("outputActions offers review for pages, a note for Markdown and a copy for everything", () => {
   const ids = (ref) => outputActions(ref).map((a) => a.label);
   assert.deepEqual(ids("docs/plan.md"), ["Review", "Open as note", "Copy path"]);
-  assert.deepEqual(ids("page.HTML"), ["Review", "Copy path"]);
+  assert.deepEqual(ids("page.HTML"), ["Review", "Open in Herdr Browser", "Copy path"]);
   assert.deepEqual(ids("notes.markdown"), ["Review", "Open as note", "Copy path"]);
   assert.deepEqual(ids("deck.pdf"), ["Copy path"]);
-  assert.deepEqual(ids("https://claude.ai/artifact/x"), ["Copy link"]);
+  assert.deepEqual(ids("https://claude.ai/artifact/x"), ["Open in Herdr Browser", "Copy link"]);
 });
 
 test("touched rows say created or edited and how many writes, after the declared rows", async () => {
@@ -2038,6 +2038,21 @@ test("the ··· button shows a row's actions, and a second press or right-click
   assert.equal(m.has("actions-t1-deck.pdf"), false);
   await m.rightClick("output-t1-plan.md");
   assert.equal(m.has("actions-t1-plan.md"), true);
+});
+
+test("browser actions use the output agent for HTML and web links, and surface failures", async () => {
+  const url = "http://localhost:3000/test";
+  const H = world({ found: { t1: rec("s1", [decl("draft.html", 2), decl(url, 1, "artifact")]) } });
+  H.hws["browser /w/s1/draft.html"] = { tab: "tb1", pane: "p3" };
+  H.hws["browser " + url] = { fail: "Browser missing" };
+  const m = await mount("hws-work", { view: "outputs" });
+  await m.click("more-t1-draft.html");
+  await m.click("browser-t1-draft.html");
+  assert.deepEqual(hwsCalls(H).at(-1).args, ["browser", "/w/s1/draft.html", "--terminal", "t1", "--json"]);
+  assert.deepEqual(H.runs.at(-1), { name: "pane.focus", args: { pane: "p3" } });
+  await m.click("more-t1-" + url);
+  await m.click("browser-t1-" + url);
+  assert.match(m.text(), /Browser missing/);
 });
 
 test("Markdown previews in Viewer and Review opens a page for its agent", async () => {

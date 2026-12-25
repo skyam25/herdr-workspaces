@@ -2,13 +2,63 @@
 // app read agents' logs with it. bin/sync-shared copies it into mods/hws-chat/core/. Edit it here, never a copy.
 // Finding an agent's own session log and reading it as a conversation.
 // Claude Code: ~/.claude/sessions/<pid>.json names the session its process writes, so the
-// log is ~/.claude/projects/*/<sessionId>.jsonl. Codex keeps its rollout file open, so the
-// file is whatever rollout-*.jsonl its process (or a child) holds. Both are exact: no
-// guessing by folder or time, so two agents in one folder never get mixed up.
-
-// Prints the log's path on the agent's machine, or nothing. Args: kind, pid.
+// log is ~/.claude/projects/*/<sessionId>.jsonl. Prefer the rollout held by Codex itself.
+// The shared Codex daemon owns many threads, so it needs a separate lookup.
 import { codexQuestions } from "./asks.js";
 
+// Run on the agent's machine. The hook records the machine-local terminal id.
+export function findArgs(kind, pid, terminal) {
+  const args = ["chat", kind, String(pid)];
+  if (kind === "codex") args.push(String(terminal.address ?? "").split("/").pop(), terminal.title ?? "");
+  return args;
+}
+
+// Python's SQLite module also works on machines without the sqlite3 executable.
+const CODEX_LOOKUP = String.raw`
+import json, os, re, sqlite3, sys
+from pathlib import Path
+
+db, cwd, pid, terminal, title, since, busy = sys.argv[1:]
+since = int(since)
+conn = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+conn.row_factory = sqlite3.Row
+cols = {r["name"] for r in conn.execute("pragma table_info(threads)")}
+fields = ["rollout_path", "created_at_ms"] + sorted(cols & {"id", "name"})
+sql = "select " + ",".join(fields) + " from threads where cwd=? and originator='codex-tui'"
+if "thread_source" in cols:
+    sql += " and (thread_source is null or thread_source='user')"
+if "source" in cols:
+    sql += """ and coalesce(source,'') not like '%"subagent"%'"""
+
+# SessionStart can identify a resumed thread that predates the current process.
+if "id" in cols and re.fullmatch(r"t[a-z0-9]+", terminal):
+    root = Path(os.environ.get("HWS_HOME") or Path.home() / ".local/state/herdr-workspaces")
+    record = root / "terminal-sessions" / (terminal + ".json")
+    try:
+        saved = json.loads(record.read_text()) if record.stat().st_mtime * 1000 >= since else None
+    except (OSError, ValueError):
+        saved = None
+    if (isinstance(saved, dict) and saved.get("tool") == "codex" and saved.get("pid") == int(pid)
+            and saved.get("folder", cwd) == cwd and isinstance(saved.get("id"), str)):
+        matches = list(conn.execute(sql + " and id=?", (cwd, saved["id"])))
+        if len(matches) == 1:
+            print(matches[0]["rollout_path"])
+        sys.exit()
+
+rows = list(conn.execute(sql + " and created_at_ms>=?", (cwd, since)))
+if not rows:
+    print("pending")
+elif busy == "0" and len(rows) == 1:
+    print(rows[0]["rollout_path"])
+elif title and "name" in cols:
+    # The TUI title can append " | folder". Reject duplicates even when one is newer.
+    named = [r for r in rows if r["name"] and (title == r["name"] or title.startswith(r["name"] + " | "))]
+    # since includes two seconds of clock rounding. Only accept a thread born at launch.
+    if len(named) == 1 and named[0]["created_at_ms"] <= since + 7000:
+        print(named[0]["rollout_path"])
+`;
+
+// Prints the log path, "pending" for an empty query, or nothing for an uncertain lookup.
 export const FIND = `
 kind="$1"; pid="$2"
 kids() { for k in $(pgrep -P "$1" 2>/dev/null); do echo "$k"; kids "$k"; done; }
@@ -31,23 +81,30 @@ for p in "$pid" $(kids "$pid"); do
 done
 [ "$kind" = codex ] || exit 0
 
-# Codex's shared app-server holds the log now, so the process can't name it. The session must be
-# the only one started in this folder since this process began, with no other Codex in the folder.
 cwd_of() {
   if [ -d "/proc/$1" ]; then readlink "/proc/$1/cwd"; else lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1; fi
 }
 cwd=$(cwd_of "$pid")
 [ -n "$cwd" ] || exit 0
-case "$cwd" in *\\'*) exit 0 ;; esac
+busy=0
 for q in $(pgrep -x codex 2>/dev/null); do
-  [ "$q" != "$pid" ] && [ "$(cwd_of "$q")" = "$cwd" ] && exit 0
+  if [ "$q" != "$pid" ] && [ "$(cwd_of "$q")" = "$cwd" ]; then busy=1; break; fi
 done
-db=$(ls -t "$HOME"/.codex/state_*.sqlite 2>/dev/null | head -1)
+db=$(ls -t "\${CODEX_HOME:-$HOME/.codex}"/state_*.sqlite 2>/dev/null | head -1)
 [ -n "$db" ] || exit 0
 age=$(ps -o etime= -p "$pid" | awk -F'[-:]' '{ n=NF; s=$n+$(n-1)*60; if(n>=3)s+=$(n-2)*3600; if(n==4)s+=$1*86400; print s }')
 [ -n "$age" ] || exit 0
 since=$(( ($(date +%s) - age - 2) * 1000 ))
-rows=$(sqlite3 -readonly "$db" "select rollout_path from threads where cwd='$cwd' and originator='codex-tui' and created_at_ms>=$since" 2>/dev/null)
+if command -v python3 >/dev/null 2>&1; then
+  python3 -I -S - "$db" "$cwd" "$pid" "$3" "$4" "$since" "$busy" <<'PYTHON' && exit 0
+${CODEX_LOOKUP}
+PYTHON
+fi
+
+# Older hosts without Python: keep the conservative single-process lookup.
+[ "$busy" = 0 ] || exit 0
+case "$cwd" in *\\'*) exit 0 ;; esac
+rows=$(sqlite3 -readonly "$db" "select rollout_path from threads where cwd='$cwd' and originator='codex-tui' and created_at_ms>=$since" 2>/dev/null) || exit 0
 count=$(printf '%s\\n' "$rows" | grep -c .)
 [ "$count" = 0 ] && echo pending
 [ "$count" = 1 ] && echo "$rows"
