@@ -1,6 +1,12 @@
 # Next steps
 
-Handoff updated December 24, 2026. See the [README](../README.md) for setup, [guide](GUIDE.md) for workflows and [contract](CONTRACT.md) for interfaces.
+Handoff updated December 25, 2026. See the [README](../README.md) for setup, [guide](GUIDE.md) for workflows and [contract](CONTRACT.md) for interfaces.
+
+## macOS CI
+
+GitHub could not assign Apple Silicon runners in [run 49](https://github.com/skyam25/herdr-workspaces/actions/runs/49366357942) and [run 54](https://github.com/skyam25/herdr-workspaces/actions/runs/51752944757). The [CI workflow](../.github/workflows/ci.yml) now requests macOS 26 Intel for tests and fresh installs. The surface release still uses Apple Silicon. In [run 53](https://github.com/skyam25/herdr-workspaces/actions/runs/50996900915/job/157440427471), a fake hc could recreate its log during cleanup. The [signal tests](../plugin/tests/ask-hook.test.mjs) now discard that log.
+
+Local checks on December 25, macOS 27.3.1. Both native Node 26.15.0 and Intel Node 22.24.0 under Rosetta passed 714 core tests, 665 mod tests and 154 plugin tests. One Linux-only test skipped per run. The sandbox blocked process inspection on the first mod run. The rerun passed outside the sandbox. All 150 repeated signal checks passed, as did the plugin suite on native Node 22.24.0. Verified both workflow matrices against the previous YAML. Fresh installs run on [GitHub Actions](https://github.com/skyam25/herdr-workspaces/actions/workflows/ci.yml).
 
 ## Workspace panel simplification
 

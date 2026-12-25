@@ -148,8 +148,7 @@ beforeEach(() => {
   setTerminal(flipped());
 });
 
-// A signal can end the hook while its last fake hc is still closing the log.
-afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("ask hook gate", () => {
   for (const [name, options] of [
@@ -369,7 +368,8 @@ describe("ask hook releases", () => {
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
     it(`cleans up when ${signal} stops it`, async () => {
       touchFlag();
-      const { child, finished } = start();
+      // A poll can outlive the interrupted hook. Don't let it recreate hc.log during teardown.
+      const { child, finished } = start({ env: { HC_LOG: "/dev/null" } });
       const id = await waitingRequest();
 
       child.kill(signal);
